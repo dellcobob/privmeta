@@ -20,7 +20,7 @@ import {
 } from "@/utils/stripMetadata";
 import { getFileExtensions } from "@/utils/utils";
 import JSZip from "jszip";
-import { FolderOpen, Loader2, ShieldCheck, WandSparkles } from "lucide-react";
+import { ChevronDown, FolderOpen, Loader2, ShieldCheck, WandSparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -104,6 +104,7 @@ export default function MetadataWorkspace({ desktopMode }: { desktopMode: boolea
   const [nativeOutputDir, setNativeOutputDir] = useState("");
   const [nativeRunning, setNativeRunning] = useState(false);
   const [nativeResult, setNativeResult] = useState<DesktopNativeMetadataResult | null>(null);
+  const [showNativeTools, setShowNativeTools] = useState(false);
 
   useEffect(() => {
     setBridgeReady(true);
@@ -450,86 +451,103 @@ export default function MetadataWorkspace({ desktopMode }: { desktopMode: boolea
                 <div className="space-y-3 text-sm text-muted-foreground">
                   <p>Use this for large media. Runs through native `ffmpeg` by file path with no app-enforced size cap.</p>
 
-                  <Input readOnly value={nativePaths.length > 0 ? `${nativePaths.length} file(s) selected` : ""} placeholder="No files selected" />
-
-                  {nativePaths.length > 0 && (
-                    <div className="rounded-xl border border-black/10 bg-black/[0.03] p-3 dark:border-white/10 dark:bg-white/[0.03]">
-                      <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Selected media</p>
-                      <ul className="max-h-28 space-y-1 overflow-auto text-xs">
-                        {nativePaths.slice(0, 6).map((path) => (
-                          <li key={path} className="truncate">
-                            {getBaseName(path)}
-                          </li>
-                        ))}
-                        {nativePaths.length > 6 && <li className="text-muted-foreground">+{nativePaths.length - 6} more</li>}
-                      </ul>
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={nativeRunning}
-                      onClick={() =>
-                        browseNativePaths(
-                          {
-                            type: "file",
-                            multiple: true,
-                            filters: [{ name: "Media files", extensions: NATIVE_MEDIA_FILTER_EXTENSIONS }],
-                          },
-                          (paths) => setNativePaths(paths)
-                        )
-                      }
-                    >
-                      Select media files
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={nativeRunning}
-                      onClick={() =>
-                        browseNativePaths(
-                          {
-                            type: "directory",
-                          },
-                          (paths) => setNativeOutputDir(paths[0] || "")
-                        )
-                      }
-                    >
-                      Select output folder
-                    </Button>
-                    {nativeOutputDir && (
-                      <Button variant="ghost" size="sm" disabled={nativeRunning} onClick={() => desktopBridge.openPath(nativeOutputDir)}>
-                        Open output
-                      </Button>
-                    )}
-                  </div>
-
-                  <Input readOnly value={nativeOutputDir} placeholder="Output folder" />
-
-                  <Button disabled={nativeRunning || nativePaths.length === 0 || !nativeOutputDir} onClick={handleNativeMetadataCleanup}>
-                    {nativeRunning && <Loader2 className="mr-2 animate-spin" />}
-                    Run native cleanup
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-auto w-full justify-between rounded-2xl px-4 py-3 text-left"
+                    onClick={() => setShowNativeTools((current) => !current)}
+                  >
+                    <span className="flex flex-col items-start">
+                      <span>Open native cleanup tools</span>
+                      <span className="text-xs font-normal opacity-80">Keep the advanced desktop controls under one launcher button.</span>
+                    </span>
+                    <ChevronDown className={`size-4 shrink-0 transition-transform ${showNativeTools ? "rotate-180" : ""}`} />
                   </Button>
 
-                  {nativeResult && (
+                  {showNativeTools && (
                     <div className="space-y-3">
-                      <div className="grid grid-cols-3 gap-2 text-center">
-                        <div className="rounded-md border border-black/10 bg-black/[0.03] p-2 dark:border-white/10 dark:bg-white/[0.03]">
-                          <p className="text-[10px] uppercase tracking-wide">Cleaned</p>
-                          <p className="text-sm font-semibold text-foreground">{nativeResult.stats.cleaned}</p>
+                      <Input readOnly value={nativePaths.length > 0 ? `${nativePaths.length} file(s) selected` : ""} placeholder="No files selected" />
+
+                      {nativePaths.length > 0 && (
+                        <div className="rounded-xl border border-black/10 bg-black/[0.03] p-3 dark:border-white/10 dark:bg-white/[0.03]">
+                          <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Selected media</p>
+                          <ul className="max-h-28 space-y-1 overflow-auto text-xs">
+                            {nativePaths.slice(0, 6).map((path) => (
+                              <li key={path} className="truncate">
+                                {getBaseName(path)}
+                              </li>
+                            ))}
+                            {nativePaths.length > 6 && <li className="text-muted-foreground">+{nativePaths.length - 6} more</li>}
+                          </ul>
                         </div>
-                        <div className="rounded-md border border-black/10 bg-black/[0.03] p-2 dark:border-white/10 dark:bg-white/[0.03]">
-                          <p className="text-[10px] uppercase tracking-wide">Failed</p>
-                          <p className="text-sm font-semibold text-foreground">{nativeResult.stats.failed}</p>
-                        </div>
-                        <div className="rounded-md border border-black/10 bg-black/[0.03] p-2 dark:border-white/10 dark:bg-white/[0.03]">
-                          <p className="text-[10px] uppercase tracking-wide">Skipped</p>
-                          <p className="text-sm font-semibold text-foreground">{nativeResult.stats.skipped}</p>
-                        </div>
+                      )}
+
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={nativeRunning}
+                          onClick={() =>
+                            browseNativePaths(
+                              {
+                                type: "file",
+                                multiple: true,
+                                filters: [{ name: "Media files", extensions: NATIVE_MEDIA_FILTER_EXTENSIONS }],
+                              },
+                              (paths) => setNativePaths(paths)
+                            )
+                          }
+                        >
+                          Select media files
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={nativeRunning}
+                          onClick={() =>
+                            browseNativePaths(
+                              {
+                                type: "directory",
+                              },
+                              (paths) => setNativeOutputDir(paths[0] || "")
+                            )
+                          }
+                        >
+                          Select output folder
+                        </Button>
+                        {nativeOutputDir && (
+                          <Button variant="ghost" size="sm" disabled={nativeRunning} onClick={() => desktopBridge.openPath(nativeOutputDir)}>
+                            Open output
+                          </Button>
+                        )}
                       </div>
-                      <div className="max-h-80 space-y-2 overflow-auto pr-1">{nativeResult.results.map((item, index) => renderNativeResult(item, index))}</div>
+
+                      <Input readOnly value={nativeOutputDir} placeholder="Output folder" />
+
+                      <Button disabled={nativeRunning || nativePaths.length === 0 || !nativeOutputDir} onClick={handleNativeMetadataCleanup}>
+                        {nativeRunning && <Loader2 className="mr-2 animate-spin" />}
+                        Run native cleanup
+                      </Button>
+
+                      {nativeResult && (
+                        <div className="space-y-3">
+                          <div className="grid grid-cols-3 gap-2 text-center">
+                            <div className="rounded-md border border-black/10 bg-black/[0.03] p-2 dark:border-white/10 dark:bg-white/[0.03]">
+                              <p className="text-[10px] uppercase tracking-wide">Cleaned</p>
+                              <p className="text-sm font-semibold text-foreground">{nativeResult.stats.cleaned}</p>
+                            </div>
+                            <div className="rounded-md border border-black/10 bg-black/[0.03] p-2 dark:border-white/10 dark:bg-white/[0.03]">
+                              <p className="text-[10px] uppercase tracking-wide">Failed</p>
+                              <p className="text-sm font-semibold text-foreground">{nativeResult.stats.failed}</p>
+                            </div>
+                            <div className="rounded-md border border-black/10 bg-black/[0.03] p-2 dark:border-white/10 dark:bg-white/[0.03]">
+                              <p className="text-[10px] uppercase tracking-wide">Skipped</p>
+                              <p className="text-sm font-semibold text-foreground">{nativeResult.stats.skipped}</p>
+                            </div>
+                          </div>
+                          <div className="max-h-80 space-y-2 overflow-auto pr-1">{nativeResult.results.map((item, index) => renderNativeResult(item, index))}</div>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

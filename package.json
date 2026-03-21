@@ -1,12 +1,26 @@
 {
   "name": "privmeta",
   "version": "0.1.0",
+  "description": "Desktop suite for metadata removal and damaged video repair.",
+  "author": "PrivMeta",
+  "main": "electron/main.cjs",
   "private": true,
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "eslint . --ignore-pattern .next --ignore-pattern out --ignore-pattern dist-electron",
+    "test": "npm run test:desktop",
+    "test:desktop": "node --test tests/desktop/main-utils.test.cjs tests/desktop/preload-bridge.test.cjs",
+    "audit:desktop": "npm run test:desktop && npm run lint && npm run desktop:renderer",
+    "desktop:dev": "concurrently -k \"cross-env NEXT_PUBLIC_DESKTOP_BUILD=1 next dev\" \"wait-on tcp:3000 && cross-env ELECTRON_DEV_SERVER_URL=http://127.0.0.1:3000 electron electron/main.cjs\"",
+    "desktop:renderer": "cross-env NEXT_PUBLIC_DESKTOP_BUILD=1 next build",
+    "desktop:dist": "npm run desktop:renderer && electron-builder",
+    "desktop:dist:win": "npm run desktop:renderer && electron-builder --win nsis --publish never",
+    "desktop:dist:linux": "npm run desktop:renderer && electron-builder --linux dir --publish never"
   },
   "dependencies": {
     "@ffmpeg/core": "^0.12.10",
@@ -45,9 +59,42 @@
     "@types/piexifjs": "^1.0.0",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "baseline-browser-mapping": "^2.10.9",
+    "concurrently": "^9.2.1",
+    "cross-env": "^10.1.0",
+    "electron": "^37.2.6",
+    "electron-builder": "^26.0.12",
     "eslint": "^9",
     "eslint-config-next": "15.3.0",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "wait-on": "^8.0.5"
+  },
+  "build": {
+    "appId": "com.privmeta.desktop",
+    "productName": "PrivMeta Desktop",
+    "directories": {
+      "output": "dist-electron",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**/*",
+      "out/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "desktop/vendor/video-healer",
+        "to": "video-healer"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
   }
 }

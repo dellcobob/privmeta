@@ -1,259 +1,67 @@
 "use client";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import Dropzone from "@/components/Dropzone";
-import { useState, useEffect } from "react";
-import {
-  stripImageMetadata,
-  stripPdfMetadata,
-  stripDocxMetadata,
-  stripVideoMetadata,
-  stripAudioMetadata,
-  stripJpegMetadata,
-} from "@/utils/stripMetadata";
-import { MAX_FILE_COUNT, MAX_FILE_SIZE_MB } from "@/utils/constants";
-import { getFileExtensions } from "@/utils/utils";
-import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
-import JSZip from "jszip";
-import Head from "next/head";
+
 import Hero from "@/components/Hero";
-import ClearAllButton from "@/components/ClearAllButton";
-import DisableInternet from "@/components/DisableInternet";
-import ShareFunctions from "@/components/ShareFunctions";
-
-type ErrorType = "file_count" | "unsupported_format" | "file_too_large" | "general" | "dropzone_error";
-
-const renameWithSuffix = (file: File, suffix = "_cleaned"): string => {
-  const nameParts = file.name.split(".");
-  if (nameParts.length < 2) return `${file.name}${suffix}`;
-  const ext = nameParts.pop();
-  const base = nameParts.join(".");
-  return `${base}${suffix}.${ext}`;
-};
-
-const showErrorToast = (type: ErrorType) => {
-  const warnings: ErrorType[] = ["file_count", "unsupported_format", "file_too_large", "general", "dropzone_error"];
-
-  const messages = {
-    file_count: {
-      title: "Too many files",
-      description: `You can only upload up to ${MAX_FILE_COUNT} files`,
-    },
-    unsupported_format: {
-      title: "Unsupported file format",
-      description: `Supported file types: ${getFileExtensions()}`,
-    },
-    file_too_large: {
-      title: "File too large",
-      description: `Each file must be under ${MAX_FILE_SIZE_MB}MB`,
-    },
-    general: {
-      title: "Something went wrong",
-      description: "An error occurred while processing your files",
-    },
-    dropzone_error: {
-      title: "Something went wrong",
-      description: "An error occurred while queuing your files",
-    },
-  };
-
-  const { title, description } = messages[type];
-
-  const show = warnings.includes(type) ? toast.warning : toast.error;
-
-  show(title, {
-    description,
-    duration: 5000,
-    dismissible: true,
-  });
-};
+import MetadataWorkspace from "@/components/MetadataWorkspace";
+import VideoHealerWorkspace from "@/components/VideoHealerWorkspace";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Clapperboard, ShieldCheck, WandSparkles } from "lucide-react";
+import { useState } from "react";
 
 export default function Home() {
-  const [fileStore, setFileStore] = useState<File[]>([]);
-  const [processing, setProcessing] = useState<boolean>(false);
-  const [loading, setLoading] = useState<boolean>(true);
-
-  useEffect(() => {
-    const infoTimeout = setTimeout(() => {
-      toast.info("You can safely disable your internet", {
-        id: "offline-mode",
-        duration: 10000,
-        description: "This app runs entirely in your browser and never uploads your files",
-        action: {
-          label: "Got it",
-          onClick: () => {},
-        },
-      });
-    }, 2000);
-
-    const bmcTimeout = setTimeout(() => {
-      toast("Like the app?", {
-        id: "support-bmc",
-        description: "Support this project on Buy Me a Coffee ☕",
-        duration: 10000,
-        action: {
-          label: "Support",
-          onClick: () => {
-            window.open("https://buymeacoffee.com/privco", "_blank");
-          },
-        },
-      });
-    }, 60000);
-
-    const loadingTimeout = setTimeout(() => setLoading(false), 1000);
-
-    return () => {
-      clearTimeout(infoTimeout);
-      clearTimeout(bmcTimeout);
-      clearTimeout(loadingTimeout);
-    };
-  }, []);
-
-  const handleFilesAccepted = (newFiles: File[]) => {
-    const totalCount = fileStore.length + newFiles.length;
-    if (totalCount > MAX_FILE_COUNT) {
-      showErrorToast("file_count");
-      return;
-    }
-
-    setFileStore((prevFiles) => [...prevFiles, ...newFiles].slice(0, MAX_FILE_COUNT));
-    toast.success(newFiles.length <= 1 ? "1 File queued" : `${newFiles.length} files queued`, {
-      duration: 1700,
-    });
-  };
-
-  const handleFileRemoved = (index: number) => {
-    setFileStore((prevFiles) => prevFiles.filter((_, i) => i !== index));
-  };
-
-  const handleMetadataRemoval = async () => {
-    setProcessing(true);
-
-    await new Promise((res) => setTimeout(res, 1000));
-
-    try {
-      const cleanedFiles: File[] = [];
-
-      for (const file of fileStore) {
-        let cleaned: File | null = null;
-
-        if (file.type === "image/jpeg" || file.type === "image/jpg") {
-          cleaned = await stripJpegMetadata(file);
-        } else if (file.type.startsWith("image/")) {
-          cleaned = await stripImageMetadata(file); // PNG, WebP, etc.
-        } else if (file.type === "application/pdf") {
-          cleaned = await stripPdfMetadata(file);
-        } else if (file.type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
-          cleaned = await stripDocxMetadata(file);
-        } else if (file.type.startsWith("video/")) {
-          cleaned = await stripVideoMetadata(file);
-        } else if (file.type.startsWith("audio/")) {
-          cleaned = await stripAudioMetadata(file);
-        } else {
-          showErrorToast("unsupported_format");
-          continue;
-        }
-
-        if (cleaned) {
-          const renamed = new File([cleaned], renameWithSuffix(file), {
-            type: cleaned.type,
-          });
-          cleanedFiles.push(renamed);
-        }
-      }
-
-      if (cleanedFiles.length === 1) {
-        const file = cleanedFiles[0];
-        const url = URL.createObjectURL(file);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = file.name;
-        a.click();
-        URL.revokeObjectURL(url);
-      } else if (cleanedFiles.length > 1) {
-        const zip = new JSZip();
-        cleanedFiles.forEach((file) => zip.file(file.name, file));
-        const zipBlob = await zip.generateAsync({ type: "blob" });
-        const url = URL.createObjectURL(zipBlob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = "PrivMeta_cleaned.zip";
-        a.click();
-        URL.revokeObjectURL(url);
-      }
-
-      toast.success("Download ready ✨");
-    } catch (error) {
-      console.error("Error during metadata removal:", error);
-      showErrorToast("general");
-    } finally {
-      setProcessing(false);
-    }
-  };
+  const isDesktopBuild = process.env.NEXT_PUBLIC_DESKTOP_BUILD === "1";
+  const [activeTool, setActiveTool] = useState<"metadata" | "repair">("metadata");
 
   return (
-    <>
-      <Head>
-        <title>{processing ? "PrivMeta | Cleaning metadata..." : "PrivMeta | Clean metadata from images, PDFs & Word docs"}</title>
-        <meta
-          name="description"
-          content={
-            processing
-              ? "Cleaning metadata from your files securely in your browser. Please wait..."
-              : "Remove metadata from your files securely in your browser. No uploads, no tracking. Open source and works offline."
-          }
-        />
-        <meta name="robots" content="index, follow" />
-        <meta property="og:type" content="website" />
-        <meta property="og:title" content="PrivMeta | Clean metadata from images, PDFs & Word docs" />
-        <meta
-          property="og:description"
-          content="Remove metadata from your files securely in your browser. No uploads, no tracking. Open source and works offline."
-        />
-        <meta property="og:image" content="/og-image.png" /> <meta property="og:url" content="https://www.privmeta.com/" />
-        <meta name="twitter:card" content="summary_large_image" />
-        <meta name="twitter:title" content="PrivMeta | Clean metadata from images, PDFs & Word docs" />
-        <meta
-          name="twitter:description"
-          content="Remove metadata from your files securely in your browser. No uploads, no tracking. Open source and works offline."
-        />
-        <meta name="twitter:image" content="/og-image.png" /> <link rel="icon" href="/favicon.ico" />
-        <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-        <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
-        <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
-        <link rel="manifest" href="/site.webmanifest" />
-        <meta name="theme-color" content="#ffffff" />
-      </Head>
-      <div className="w-full flex justify-center">
-        <div className="w-full max-w-[var(--max-content-width)] px-[var(--space-lg)] sm:px-[var(--space-xl)] flex flex-col gap-[var(--space-2xl)] h-full items-center py-[var(--space-2xl)]">
-          <Hero />
-          <Dropzone
-            loading={loading}
-            processing={processing}
-            fileStore={fileStore}
-            onFilesAccepted={handleFilesAccepted}
-            onFileRemove={handleFileRemoved}
-            onError={(type: ErrorType) => showErrorToast(type)}
-          />
-          {loading ? (
-            <div className="w-full flex justify-end gap-[var(--space-md)]">
-              <Skeleton className="h-10 w-40" />
-              <Skeleton className="h-10 w-24" />
-            </div>
-          ) : (
-            <div className="w-full flex justify-end gap-[var(--space-md)]">
-              <ClearAllButton fileStore={fileStore} setFileStore={setFileStore} processing={processing} />
-              <Button disabled={fileStore.length <= 0 || processing} onClick={handleMetadataRemoval}>
-                {processing && <Loader2 className="animate-spin mr-2" />}
-                Remove metadata
-              </Button>
-            </div>
-          )}
-          <DisableInternet loading={loading} />
-          <ShareFunctions />
+    <div className="relative w-full overflow-hidden">
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_left,_rgba(9,115,220,0.18),_transparent_38%),radial-gradient(circle_at_top_right,_rgba(43,186,138,0.16),_transparent_32%),linear-gradient(180deg,_transparent_0%,_rgba(11,16,23,0.04)_100%)] dark:bg-[radial-gradient(circle_at_top_left,_rgba(88,150,243,0.18),_transparent_38%),radial-gradient(circle_at_top_right,_rgba(80,170,255,0.12),_transparent_28%),linear-gradient(180deg,_rgba(6,10,16,0.9)_0%,_rgba(6,10,16,1)_100%)]" />
+      <div className="relative flex w-full justify-center">
+        <div className="flex w-full max-w-6xl flex-col gap-6 px-[var(--space-lg)] py-[var(--space-xl)] sm:px-[var(--space-xl)] sm:py-[var(--space-2xl)]">
+          <Hero desktopMode={isDesktopBuild} />
+
+          <Card className="border-white/15 bg-background/80 shadow-xl backdrop-blur dark:border-white/10 dark:bg-white/5">
+            <CardContent className="grid gap-4 pt-6 lg:grid-cols-[1fr_auto] lg:items-center">
+              <div className="flex flex-col gap-4 md:flex-row">
+                <Button
+                  className="h-auto flex-1 justify-start gap-3 rounded-2xl px-4 py-4 text-left"
+                  variant={activeTool === "metadata" ? "default" : "outline"}
+                  onClick={() => setActiveTool("metadata")}
+                >
+                  <WandSparkles className="size-5 shrink-0" />
+                  <span className="flex flex-col items-start">
+                    <span>Metadata Cleaner</span>
+                    <span className="text-xs font-normal opacity-80">Strip EXIF, PDF, DOCX, audio, and video metadata locally.</span>
+                  </span>
+                </Button>
+                <Button
+                  className="h-auto flex-1 justify-start gap-3 rounded-2xl px-4 py-4 text-left"
+                  variant={activeTool === "repair" ? "default" : "outline"}
+                  disabled={!isDesktopBuild}
+                  onClick={() => setActiveTool("repair")}
+                >
+                  <Clapperboard className="size-5 shrink-0" />
+                  <span className="flex flex-col items-start">
+                    <span className="flex items-center gap-2">
+                      Video Healer
+                      {!isDesktopBuild && <Badge variant="secondary">Desktop only</Badge>}
+                    </span>
+                    <span className="text-xs font-normal opacity-80">Run ffmpeg and reference-based recovery against damaged files.</span>
+                  </span>
+                </Button>
+              </div>
+              <div className="flex items-center gap-2">
+                <Badge variant="secondary" className="gap-2 rounded-full px-3 py-1 text-xs sm:text-sm">
+                  <ShieldCheck className="size-4" />
+                  Local-first workflow
+                </Badge>
+              </div>
+            </CardContent>
+          </Card>
+
+          {activeTool === "metadata" ? <MetadataWorkspace desktopMode={isDesktopBuild} /> : <VideoHealerWorkspace />}
         </div>
       </div>
-    </>
+    </div>
   );
 }

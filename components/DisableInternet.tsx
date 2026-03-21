@@ -1,27 +1,39 @@
 import { Skeleton } from "./ui/skeleton";
 import { Sparkles } from "lucide-react";
 
-const DisableInternet = ({ loading }: { loading: boolean }) => {
+const DisableInternet = ({ loading, desktopMode = false }: { loading: boolean; desktopMode?: boolean }) => {
   return (
     <>
       {loading ? (
-        <div className="flex w-full gap-[var(--space-lg)] items-center bg-[var(--accent-secondary)] p-[var(--space-lg)] rounded-md">
-          <Skeleton className="h-8 w-8 rounded-full" />
-          <div className="flex flex-col gap-2 w-full">
+        <div className="w-full rounded-3xl border border-black/10 bg-black/[0.03] p-5 dark:border-white/10 dark:bg-white/[0.03]">
+          <div className="flex items-center gap-3">
+            <Skeleton className="h-8 w-8 rounded-full" />
             <Skeleton className="h-5 w-1/2" />
+          </div>
+          <div className="mt-3 flex flex-col gap-2">
             <Skeleton className="h-4 w-3/4" />
+            <Skeleton className="h-4 w-2/3" />
           </div>
         </div>
       ) : (
-        <div className="relative flex w-full gap-[var(--space-lg)] items-center border-[var(--foreground)] border-1 p-[var(--space-lg)] sm:p-[var(--space-xl)] rounded-md">
-          <div className="flex flex-col gap-[var(--space-sm)] w-full pr-[100px]">
-            <h3 className="font-semibold">If you are reading this...</h3>
-            <p className="text-sm md:text-base text-muted-foreground">
-              You can safely disable your internet — all files are processed in-browser and never touch a server.
-            </p>
+        <div className="w-full rounded-3xl border border-black/10 bg-black/[0.03] p-5 dark:border-white/10 dark:bg-white/[0.03]">
+          <div className="flex items-start gap-3">
+            <div className="rounded-xl bg-[var(--accent-secondary)] p-2 dark:bg-[#0f1a2d]">
+              <Sparkles size={20} strokeWidth={1.6} className="text-[var(--accent-primary)]" />
+            </div>
+            <div className="flex flex-col gap-2">
+              <h3 className="font-semibold">{desktopMode ? "Desktop mode is active" : "You can stay offline"}</h3>
+              <p className="text-sm md:text-base text-muted-foreground">
+                {desktopMode
+                  ? "Metadata cleaning stays local, and the desktop wrapper saves through native dialogs instead of a server round-trip."
+                  : "You can disable your internet connection. All files are processed in-browser and never leave your device."}
+              </p>
+            </div>
           </div>
-          <div className="absolute bg-muted/70 flex justify-center items-center right-0 border-l-1 border-foreground rounded-r-md h-full w-24">
-            <Sparkles size={32} strokeWidth={1.5}/>
+          <div className="mt-4">
+            <p className="text-sm md:text-base text-muted-foreground">
+              {desktopMode ? "Native helpers only read local paths and write local outputs." : "No upload queue, no external file transfer, no server-side processing."}
+            </p>
           </div>
         </div>
       )}

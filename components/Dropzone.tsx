@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useRef, useState } from "react";
-import { File, X } from "lucide-react";
+import { File as FileIcon, X } from "lucide-react";
 import { Button } from "./ui/button";
 import { MAX_FILE_SIZE_BYTES, MAX_FILE_COUNT, ACCEPTED_FILE_TYPES } from "@/utils/constants";
 import { getFileExtensions } from "@/utils/utils";
@@ -17,6 +17,7 @@ type DropzoneProps = {
 };
 
 const acceptedMimeTypes = Object.keys(ACCEPTED_FILE_TYPES);
+const formatSizeMb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
 export default function Dropzone({ fileStore, onFilesAccepted, onFileRemove, onError, loading, processing }: DropzoneProps) {
   const [highlight, setHighlight] = useState(false);
@@ -96,7 +97,7 @@ export default function Dropzone({ fileStore, onFilesAccepted, onFileRemove, onE
     <>
       {loading ? (
         <div className="w-full">
-          <div className="relative flex flex-col items-center justify-center w-full min-h-96 gap-[var(--space-md)] border-3 border-dashed p-[var(--space-2xl)] rounded-xl border-muted-foreground/50">
+          <div className="relative flex min-h-96 w-full flex-col items-center justify-center gap-[var(--space-md)] rounded-xl border-[3px] border-dashed border-muted-foreground/50 p-[var(--space-2xl)]">
             <Skeleton className="h-16 w-16 rounded-md" />
             <Skeleton className="h-5 w-1/4" />
             <Skeleton className="h-4 w-1/6" />
@@ -107,9 +108,9 @@ export default function Dropzone({ fileStore, onFilesAccepted, onFileRemove, onE
           </div>
         </div>
       ) : (
-        <div className="w-full" araria-label="File dropzone">
+        <div className="w-full" aria-label="File dropzone">
           <div
-            className={`relative flex flex-col items-center justify-center w-full min-h-96 gap-[var(--space-lg)] border-3 border-dashed p-[var(--space-2xl)] rounded-xl transition-colors bg-muted/50 ${
+            className={`relative flex min-h-96 w-full flex-col items-center justify-center gap-[var(--space-lg)] rounded-xl border-[3px] border-dashed bg-muted/50 p-[var(--space-2xl)] transition-colors ${
               highlight ? "border-[var(--accent-primary)] bg-[var(--accent-secondary)]" : "border-muted-foreground/70"
             } ${processing ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
             onClick={() => {
@@ -138,7 +139,7 @@ export default function Dropzone({ fileStore, onFilesAccepted, onFileRemove, onE
               onChange={handleChange}
               className="hidden"
             />
-            <File size={64} strokeWidth={2} />
+            <FileIcon size={64} strokeWidth={2} />
             <div className="flex flex-col items-center text-lg">
               <p>Drag & drop files</p>
               <p>
@@ -147,11 +148,12 @@ export default function Dropzone({ fileStore, onFilesAccepted, onFileRemove, onE
             </div>
             <p className="text-sm text-muted-foreground text-center max-w-md">(Supported file types: {getFileExtensions()})</p>
             {fileStore.length > 0 && (
-              <ul className="text-left text-sm font-bold text-muted-foreground">
+              <ul className="max-h-44 w-full max-w-2xl space-y-1 overflow-auto rounded-xl border border-black/10 bg-background/70 p-3 text-left text-sm dark:border-white/10">
                 {fileStore.map((file, index) => (
-                  <li key={index} className="truncate flex items-center gap-[var(--space-sm)]">
-                    <File className="mr-[var(--space-sm)]" size={20} strokeWidth={2} />
-                    <p className="truncate">{file.name}</p>
+                  <li key={index} className="grid grid-cols-[20px_minmax(0,1fr)_auto_auto] items-center gap-2 text-muted-foreground">
+                    <FileIcon size={18} strokeWidth={2} />
+                    <p className="truncate font-medium">{file.name}</p>
+                    <span className="text-xs tabular-nums">{formatSizeMb(file.size)}</span>
                     <Button
                       onClick={(e) => {
                         e.stopPropagation();
@@ -159,8 +161,9 @@ export default function Dropzone({ fileStore, onFilesAccepted, onFileRemove, onE
                       }}
                       variant="ghost"
                       size="icon"
+                      className="size-7"
                     >
-                      <X />
+                      <X className="size-4" />
                     </Button>
                   </li>
                 ))}

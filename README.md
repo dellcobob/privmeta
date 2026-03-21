@@ -4,6 +4,47 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## Getting Started
 
+This project requires Node.js 22.12 or newer. That version satisfies both the
+Next.js app and the Electron packaging toolchain used in this repo.
+
+If `npm run dev` or `npm run build` fails immediately with a Node.js version
+error, check `node -v` and switch to a Node 22 runtime before installing or
+starting the app.
+
+If you switch between Windows and WSL, rerun `npm install` in the environment
+you plan to build in. Native packages like `lightningcss` install different
+binaries per platform, and a Windows-installed `node_modules` tree can fail
+inside WSL.
+
+## Desktop Workflow
+
+Use Node 22 in the same environment you plan to build from, then run:
+
+```bash
+npm run audit:desktop
+```
+
+That command runs the desktop smoke tests, lint, and the desktop renderer build.
+Run this in an unrestricted shell when you want to verify packaging too:
+
+```bash
+npm run desktop:dist
+```
+
+The desktop audit runbook lives in `docs/desktop-audit-runbook.md`.
+
+For a Windows installer, open Windows PowerShell in the repo root and run:
+
+```powershell
+cd V:\GitHub\privmeta
+nvm use 22
+npm install
+npm run desktop:dist:win
+```
+
+Use WSL for Linux-side checks and renderer builds only. If you switch between
+Windows and WSL, rerun `npm install` in that environment before building.
+
 First, run the development server:
 
 ```bash

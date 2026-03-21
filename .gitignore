@@ -24,6 +24,16 @@
 # misc
 .DS_Store
 *.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+*.der
+*.jks
+*.keystore
+*.mobileprovision
+*.kdbx
 
 # debug
 npm-debug.log*
@@ -31,8 +41,21 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
+# env and local secret files
 .env*
+!.env.example
+!.env.sample
+!.env.template
+.envrc
+.direnv/
+.npmrc
+.npmrc.*
+.netrc
+secrets/
+.secrets/
+secrets.*
+*.secrets.*
+*.local
 
 # vercel
 .vercel
@@ -40,3 +63,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local archives
+/archives/
+/*.tar.gz
+/*.tgz

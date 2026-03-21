@@ -69,6 +69,7 @@ buglet-widget::part(trigger) {
 
 :root {
   --radius: 0.625rem;
+  --desktop-titlebar-height: 46px;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -156,6 +157,14 @@ buglet-widget::part(trigger) {
   body {
     @apply bg-background text-foreground;
   }
+}
+
+.desktop-drag {
+  -webkit-app-region: drag;
+}
+
+.desktop-no-drag {
+  -webkit-app-region: no-drag;
 }
 
 .article {

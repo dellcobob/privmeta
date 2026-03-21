@@ -16,10 +16,24 @@ type BlogPost = {
   contentHtml: string;
 };
 
+export const dynamicParams = false;
+
+function getAllSlugs(): string[] {
+  const postsDirectory = path.join(process.cwd(), "content/blog");
+  return fs
+    .readdirSync(postsDirectory)
+    .filter((filename) => filename.endsWith(".md"))
+    .map((filename) => filename.replace(/\.md$/, ""));
+}
+
+export function generateStaticParams() {
+  return getAllSlugs().map((slug) => ({ slug }));
+}
+
 export async function generateMetadata() {
   return {
-    title: `Blog | Buglet`,
-    description: `Insights and best practices about user feedback and bug reporting`,
+    title: "Blog | PrivMeta",
+    description: "Insights and best practices for privacy-first file handling.",
   };
 }
 

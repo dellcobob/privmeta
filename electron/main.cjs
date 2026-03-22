@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, shell } = require("electron");
+const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require("electron");
 const fs = require("fs");
 const fsp = require("fs/promises");
 const http = require("http");
@@ -34,6 +34,12 @@ let mainWindow = null;
 let staticServer = null;
 let activeRepairProcess = null;
 let cachedPythonRuntime = null;
+let recoveryDialogOpen = false;
+
+const CHILD_FORCE_KILL_GRACE_MS = 5000;
+const METADATA_CLEAN_BASE_TIMEOUT_MS = 2 * 60 * 1000;
+const METADATA_CLEAN_PER_MB_TIMEOUT_MS = 250;
+const METADATA_CLEAN_MAX_TIMEOUT_MS = 30 * 60 * 1000;
 
 const NATIVE_METADATA_EXTENSIONS = new Set([
   ".mp4",
@@ -72,6 +78,64 @@ function videoHealerScriptPath() {
 
 function suggestedOutputPath() {
   return path.join(os.homedir(), "PrivMeta-Healed");
+}
+
+function normalizeErrorMessage(error, fallback = "Unexpected error.") {
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+
+  return fallback;
+}
+
+function reportMainProcessError(context, error) {
+  const message = normalizeErrorMessage(error);
+  console.error(`[desktop] ${context}`, error);
+
+  if (app.isReady()) {
+    dialog.showErrorBox("PrivMeta Desktop Error", `${context}\n\n${message}`);
+  }
+}
+
+async function showRecoveryDialog(options) {
+  if (!mainWindow || mainWindow.isDestroyed() || recoveryDialogOpen) {
+    return { response: options.cancelId ?? 0 };
+  }
+
+  recoveryDialogOpen = true;
+  try {
+    return await dialog.showMessageBox(mainWindow, {
+      noLink: true,
+      ...options,
+    });
+  } catch (error) {
+    reportMainProcessError("PrivMeta could not show a recovery dialog.", error);
+    return { response: options.cancelId ?? 0 };
+  } finally {
+    recoveryDialogOpen = false;
+  }
+}
+
+async function closeStaticServer() {
+  if (!staticServer?.server) {
+    staticServer = null;
+    return;
+  }
+
+  const serverToClose = staticServer.server;
+  staticServer = null;
+  await new Promise((resolve) => {
+    serverToClose.close(() => resolve());
+  });
+}
+
+function metadataCleanTimeoutMs(sizeBytes) {
+  const sizeMb = Math.max(1, Math.ceil(sizeBytes / (1024 * 1024)));
+  return Math.min(METADATA_CLEAN_MAX_TIMEOUT_MS, METADATA_CLEAN_BASE_TIMEOUT_MS + sizeMb * METADATA_CLEAN_PER_MB_TIMEOUT_MS);
 }
 
 async function createStaticServer(rootDir) {
@@ -124,6 +188,21 @@ function sendWindowState(window) {
   });
 }
 
+function createApplicationMenu() {
+  const template =
+    process.platform === "darwin"
+      ? [
+          { role: "appMenu" },
+          { role: "fileMenu" },
+          { role: "editMenu" },
+          { role: "viewMenu" },
+          { role: "windowMenu" },
+        ]
+      : [{ role: "fileMenu" }, { role: "editMenu" }, { role: "viewMenu" }, { role: "windowMenu" }];
+
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1480,
@@ -131,9 +210,10 @@ function createWindow() {
     minWidth: 1120,
     minHeight: 760,
     show: false,
-    frame: false,
+    frame: true,
+    autoHideMenuBar: process.platform !== "darwin",
     backgroundColor: "#0b1017",
-    titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "hidden",
+    title: "PrivMeta Desktop",
     webPreferences: {
       preload: preloadPath(),
       contextIsolation: true,
@@ -168,6 +248,70 @@ function createWindow() {
     }
   });
 
+  mainWindow.on("unresponsive", () => {
+    void (async () => {
+      const { response } = await showRecoveryDialog({
+        type: "warning",
+        title: "PrivMeta is not responding",
+        message: "The desktop window stopped responding.",
+        detail: "Reload the app if it stays stuck, or wait if it is still working through a large job.",
+        buttons: ["Wait", "Reload"],
+        defaultId: 1,
+        cancelId: 0,
+      });
+
+      if (response === 1 && mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.reloadIgnoringCache();
+      }
+    })();
+  });
+
+  mainWindow.webContents.on("render-process-gone", (_event, details) => {
+    void (async () => {
+      const { response } = await showRecoveryDialog({
+        type: "error",
+        title: "PrivMeta crashed",
+        message: "The desktop renderer stopped unexpectedly.",
+        detail: `Reason: ${details.reason}${typeof details.exitCode === "number" ? ` (exit code ${details.exitCode})` : ""}`,
+        buttons: ["Reload", "Close"],
+        defaultId: 0,
+        cancelId: 1,
+      });
+
+      if (response === 0 && mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.reloadIgnoringCache();
+        return;
+      }
+
+      mainWindow?.close();
+    })();
+  });
+
+  mainWindow.webContents.on("did-fail-load", (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    if (!isMainFrame || errorCode === -3) {
+      return;
+    }
+
+    void (async () => {
+      const { response } = await showRecoveryDialog({
+        type: "error",
+        title: "PrivMeta could not load",
+        message: "The desktop UI failed to load.",
+        detail: `${errorDescription} (${errorCode})${validatedURL ? `\n${validatedURL}` : ""}`,
+        buttons: ["Retry", "Close"],
+        defaultId: 0,
+        cancelId: 1,
+      });
+
+      if (response === 0 && mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.reloadIgnoringCache();
+        return;
+      }
+
+      mainWindow?.close();
+    })();
+  });
+
   mainWindow.on("maximize", () => sendWindowState(mainWindow));
   mainWindow.on("unmaximize", () => sendWindowState(mainWindow));
   mainWindow.on("enter-full-screen", () => sendWindowState(mainWindow));
@@ -191,9 +335,11 @@ function runCommand(command, args, timeoutMs = 15000) {
     let stdout = "";
     let stderr = "";
     let settled = false;
+    let forceKillTimeout = null;
 
     const child = spawn(command, args, {
       windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
     });
 
     const timeout =
@@ -205,6 +351,11 @@ function runCommand(command, args, timeoutMs = 15000) {
 
             settled = true;
             child.kill();
+            forceKillTimeout = setTimeout(() => {
+              if (!child.killed) {
+                child.kill("SIGKILL");
+              }
+            }, CHILD_FORCE_KILL_GRACE_MS);
             resolve({
               ok: false,
               stdout,
@@ -214,11 +365,11 @@ function runCommand(command, args, timeoutMs = 15000) {
           }, timeoutMs)
         : null;
 
-    child.stdout.on("data", (chunk) => {
+    child.stdout?.on("data", (chunk) => {
       stdout += chunk.toString();
     });
 
-    child.stderr.on("data", (chunk) => {
+    child.stderr?.on("data", (chunk) => {
       stderr += chunk.toString();
     });
 
@@ -230,6 +381,9 @@ function runCommand(command, args, timeoutMs = 15000) {
       settled = true;
       if (timeout) {
         clearTimeout(timeout);
+      }
+      if (forceKillTimeout) {
+        clearTimeout(forceKillTimeout);
       }
       resolve({
         ok: false,
@@ -248,6 +402,9 @@ function runCommand(command, args, timeoutMs = 15000) {
       if (timeout) {
         clearTimeout(timeout);
       }
+      if (forceKillTimeout) {
+        clearTimeout(forceKillTimeout);
+      }
       resolve({
         ok: code === 0,
         stdout,
@@ -255,6 +412,17 @@ function runCommand(command, args, timeoutMs = 15000) {
         code,
       });
     });
+  });
+}
+
+function handleIpc(channel, handler) {
+  ipcMain.handle(channel, async (event, ...args) => {
+    try {
+      return await handler(event, ...args);
+    } catch (error) {
+      console.error(`[ipc:${channel}]`, error);
+      throw error instanceof Error ? error : new Error(normalizeErrorMessage(error));
+    }
   });
 }
 
@@ -379,7 +547,7 @@ async function runtimeInfo() {
 async function probeMediaMetadataMap(inputPath) {
   const ffprobe = await runCommand(
     "ffprobe",
-    ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", inputPath],
+    ["-nostdin", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", inputPath],
     60000
   );
 
@@ -464,11 +632,11 @@ function toBuffer(data) {
 }
 
 function registerIpcHandlers() {
-  ipcMain.handle("window:minimize", (event) => {
+  handleIpc("window:minimize", (event) => {
     BrowserWindow.fromWebContents(event.sender)?.minimize();
   });
 
-  ipcMain.handle("window:toggle-maximize", (event) => {
+  handleIpc("window:toggle-maximize", (event) => {
     const window = BrowserWindow.fromWebContents(event.sender);
     if (!window) {
       return;
@@ -482,24 +650,24 @@ function registerIpcHandlers() {
     window.maximize();
   });
 
-  ipcMain.handle("window:close", (event) => {
+  handleIpc("window:close", (event) => {
     BrowserWindow.fromWebContents(event.sender)?.close();
   });
 
-  ipcMain.handle("window:get-state", (event) => {
+  handleIpc("window:get-state", (event) => {
     const window = BrowserWindow.fromWebContents(event.sender);
     return {
       isMaximized: window?.isMaximized() || false,
     };
   });
 
-  ipcMain.handle("dialog:pick-path", async (_event, options) => {
+  handleIpc("dialog:pick-path", async (_event, options) => {
     const properties = options.type === "directory" ? ["openDirectory"] : ["openFile"];
     if (options.multiple) {
       properties.push("multiSelections");
     }
 
-    const response = await dialog.showOpenDialog(mainWindow, {
+    const response = await dialog.showOpenDialog(mainWindow || undefined, {
       defaultPath: options.defaultPath,
       filters: options.filters,
       properties,
@@ -508,8 +676,8 @@ function registerIpcHandlers() {
     return response.canceled ? [] : response.filePaths;
   });
 
-  ipcMain.handle("file:save", async (_event, options) => {
-    const response = await dialog.showSaveDialog(mainWindow, {
+  handleIpc("file:save", async (_event, options) => {
+    const response = await dialog.showSaveDialog(mainWindow || undefined, {
       defaultPath: options.defaultPath,
     });
 
@@ -529,7 +697,11 @@ function registerIpcHandlers() {
     };
   });
 
-  ipcMain.handle("path:open", async (_event, targetPath) => {
+  handleIpc("path:open", async (_event, targetPath) => {
+    if (!targetPath) {
+      throw new Error("A path is required.");
+    }
+
     const shellError = await shell.openPath(targetPath);
     return {
       ok: !shellError,
@@ -537,9 +709,9 @@ function registerIpcHandlers() {
     };
   });
 
-  ipcMain.handle("app:get-runtime-info", async () => runtimeInfo());
+  handleIpc("app:get-runtime-info", async () => runtimeInfo());
 
-  ipcMain.handle("metadata:clean-native", async (_event, options) => {
+  handleIpc("metadata:clean-native", async (_event, options) => {
     if (!options || !Array.isArray(options.inputPaths) || options.inputPaths.length === 0) {
       throw new Error("No input files provided.");
     }
@@ -594,6 +766,7 @@ function registerIpcHandlers() {
       const beforeMetadata = await probeMediaMetadataMap(inputPath);
       const ffmpegArgs = [
         "-y",
+        "-nostdin",
         "-hide_banner",
         "-loglevel",
         "error",
@@ -608,7 +781,7 @@ function registerIpcHandlers() {
         outputPath,
       ];
 
-      const cp = await runCommand("ffmpeg", ffmpegArgs, 0);
+      const cp = await runCommand("ffmpeg", ffmpegArgs, metadataCleanTimeoutMs(stat.size));
       if (!cp.ok) {
         results.push({
           inputPath,
@@ -677,9 +850,17 @@ function registerIpcHandlers() {
     };
   });
 
-  ipcMain.handle("video-healer:run", async (event, options) => {
+  handleIpc("video-healer:run", async (event, options) => {
     if (activeRepairProcess) {
       throw new Error("A VideoHealer job is already running.");
+    }
+
+    if (!options || typeof options !== "object") {
+      throw new Error("Video repair options are required.");
+    }
+
+    if (!options.inputPath || !options.outputPath) {
+      throw new Error("Input and output paths are required.");
     }
 
     const python = await resolvePythonRuntime();
@@ -687,19 +868,34 @@ function registerIpcHandlers() {
       throw new Error(python.error || "Python 3.10+ is required.");
     }
 
+    const inputPath = path.resolve(options.inputPath);
+    const outputPath = path.resolve(options.outputPath);
+    let inputStat;
+    try {
+      inputStat = await fsp.stat(inputPath);
+    } catch {
+      throw new Error("Input path does not exist or cannot be read.");
+    }
+
+    if (!inputStat.isFile() && !inputStat.isDirectory()) {
+      throw new Error("Input path must be a file or a directory.");
+    }
+
     const scriptPath = videoHealerScriptPath();
     if (!fs.existsSync(scriptPath)) {
       throw new Error(`VideoHealer worker not found at ${scriptPath}`);
     }
 
-    const reportPath = path.join(options.outputPath, "report.csv");
+    await fsp.mkdir(outputPath, { recursive: true });
+
+    const reportPath = path.join(outputPath, "report.csv");
     const args = [
       ...python.prefixArgs,
       scriptPath,
       "--input",
-      options.inputPath,
+      inputPath,
       "--output",
-      options.outputPath,
+      outputPath,
       "--report",
       reportPath,
       "--min-size-kb",
@@ -723,6 +919,7 @@ function registerIpcHandlers() {
     return await new Promise((resolve, reject) => {
       const child = spawn(python.command, args, {
         windowsHide: true,
+        stdio: ["ignore", "pipe", "pipe"],
         env: {
           ...process.env,
           PYTHONUNBUFFERED: "1",
@@ -767,7 +964,7 @@ function registerIpcHandlers() {
           success: code === 0,
           stdout: stdout.join(""),
           stderr: stderr.join(""),
-          outputPath: options.outputPath,
+          outputPath,
           reportPath,
         });
       });
@@ -785,22 +982,38 @@ async function loadRenderer() {
     return;
   }
 
+  await closeStaticServer();
   staticServer = await createStaticServer(rendererRoot());
   await mainWindow.loadURL(staticServer.url);
 }
 
-app.whenReady().then(async () => {
-  registerIpcHandlers();
-  createWindow();
-  await loadRenderer();
-
-  app.on("activate", async () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
-      await loadRenderer();
-    }
-  });
+process.on("uncaughtException", (error) => {
+  reportMainProcessError("An unexpected main-process error occurred.", error);
 });
+
+process.on("unhandledRejection", (reason) => {
+  reportMainProcessError("An unhandled desktop promise rejection occurred.", reason);
+});
+
+app
+  .whenReady()
+  .then(async () => {
+    createApplicationMenu();
+    registerIpcHandlers();
+    createWindow();
+    await loadRenderer();
+
+    app.on("activate", async () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createWindow();
+        await loadRenderer();
+      }
+    });
+  })
+  .catch((error) => {
+    reportMainProcessError("PrivMeta could not start.", error);
+    app.quit();
+  });
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {

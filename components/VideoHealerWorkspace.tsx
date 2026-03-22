@@ -240,9 +240,30 @@ export default function VideoHealerWorkspace() {
       return;
     }
 
-    const [selectedPath] = await desktopBridge.pickPath(options);
-    if (selectedPath) {
-      onValue(selectedPath);
+    try {
+      const [selectedPath] = await desktopBridge.pickPath(options);
+      if (selectedPath) {
+        onValue(selectedPath);
+      }
+    } catch (error) {
+      console.error(error);
+      toast.error(error instanceof Error ? error.message : "Unable to open the file picker.");
+    }
+  };
+
+  const openDesktopPath = async (targetPath?: string) => {
+    if (!desktopBridge || !targetPath) {
+      return;
+    }
+
+    try {
+      const result = await desktopBridge.openPath(targetPath);
+      if (!result.ok) {
+        toast.error(result.error || "Unable to open the selected path.");
+      }
+    } catch (error) {
+      console.error(error);
+      toast.error(error instanceof Error ? error.message : "Unable to open the selected path.");
     }
   };
 
@@ -329,7 +350,7 @@ export default function VideoHealerWorkspace() {
                     (selectedPath) => setForm((current) => ({ ...current, inputPath: selectedPath }))
                   )
                 }
-                onOpen={() => desktopBridge?.openPath(form.inputPath)}
+                onOpen={() => void openDesktopPath(form.inputPath)}
                 disabled={running}
               />
 
@@ -355,7 +376,7 @@ export default function VideoHealerWorkspace() {
                 onBrowse={() =>
                   browseForPath({ type: "directory" }, (selectedPath) => setForm((current) => ({ ...current, outputPath: selectedPath })))
                 }
-                onOpen={() => desktopBridge?.openPath(form.outputPath)}
+                onOpen={() => void openDesktopPath(form.outputPath)}
                 disabled={running}
               />
             </SectionBlock>
@@ -455,7 +476,7 @@ export default function VideoHealerWorkspace() {
                       (selectedPath) => setForm((current) => ({ ...current, referenceFile: selectedPath }))
                     )
                   }
-                  onOpen={() => form.referenceFile && desktopBridge?.openPath(form.referenceFile)}
+                  onOpen={() => void openDesktopPath(form.referenceFile)}
                   disabled={running}
                 />
                 <PathField
@@ -466,7 +487,7 @@ export default function VideoHealerWorkspace() {
                   onBrowse={() =>
                     browseForPath({ type: "directory" }, (selectedPath) => setForm((current) => ({ ...current, referenceDir: selectedPath })))
                   }
-                  onOpen={() => form.referenceDir && desktopBridge?.openPath(form.referenceDir)}
+                  onOpen={() => void openDesktopPath(form.referenceDir)}
                   disabled={running}
                 />
                 <PathField
@@ -488,7 +509,7 @@ export default function VideoHealerWorkspace() {
                       (selectedPath) => setForm((current) => ({ ...current, untruncPath: selectedPath }))
                     )
                   }
-                  onOpen={() => form.untruncPath && desktopBridge?.openPath(form.untruncPath)}
+                  onOpen={() => void openDesktopPath(form.untruncPath)}
                   disabled={running}
                 />
               </div>
@@ -500,13 +521,13 @@ export default function VideoHealerWorkspace() {
                 Run repair
               </Button>
               {result?.outputPath && (
-                <Button variant="outline" onClick={() => desktopBridge?.openPath(result.outputPath)} disabled={running}>
+                <Button variant="outline" onClick={() => void openDesktopPath(result.outputPath)} disabled={running}>
                   <FolderOpen className="mr-2 size-4" />
                   Open output
                 </Button>
               )}
               {result?.reportPath && (
-                <Button variant="outline" onClick={() => desktopBridge?.openPath(result.reportPath)} disabled={running}>
+                <Button variant="outline" onClick={() => void openDesktopPath(result.reportPath)} disabled={running}>
                   <Sparkles className="mr-2 size-4" />
                   Open report
                 </Button>

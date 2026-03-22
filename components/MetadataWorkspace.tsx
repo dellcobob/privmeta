@@ -165,7 +165,10 @@ export default function MetadataWorkspace({ desktopMode }: { desktopMode: boolea
           setNativeOutputDir(info.suggestedOutputPath);
         }
       })
-      .catch(() => {});
+      .catch((error) => {
+        console.error(error);
+        toast.error("Unable to inspect the desktop runtime.");
+      });
 
     return () => {
       mounted = false;
@@ -177,9 +180,30 @@ export default function MetadataWorkspace({ desktopMode }: { desktopMode: boolea
       return;
     }
 
-    const selected = await desktopBridge.pickPath(options);
-    if (selected.length > 0) {
-      onSuccess(selected);
+    try {
+      const selected = await desktopBridge.pickPath(options);
+      if (selected.length > 0) {
+        onSuccess(selected);
+      }
+    } catch (error) {
+      console.error(error);
+      toast.error(error instanceof Error ? error.message : "Unable to open the file picker.");
+    }
+  };
+
+  const openDesktopPath = async (targetPath: string) => {
+    if (!desktopBridge || !targetPath) {
+      return;
+    }
+
+    try {
+      const result = await desktopBridge.openPath(targetPath);
+      if (!result.ok) {
+        toast.error(result.error || "Unable to open the selected path.");
+      }
+    } catch (error) {
+      console.error(error);
+      toast.error(error instanceof Error ? error.message : "Unable to open the selected path.");
     }
   };
 
@@ -516,7 +540,7 @@ export default function MetadataWorkspace({ desktopMode }: { desktopMode: boolea
                           Select output folder
                         </Button>
                         {nativeOutputDir && (
-                          <Button variant="ghost" size="sm" disabled={nativeRunning} onClick={() => desktopBridge.openPath(nativeOutputDir)}>
+                          <Button variant="ghost" size="sm" disabled={nativeRunning} onClick={() => void openDesktopPath(nativeOutputDir)}>
                             Open output
                           </Button>
                         )}

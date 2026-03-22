@@ -1,7 +1,14 @@
+import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import { Clapperboard, Lock, ShieldCheck, WandSparkles } from "lucide-react";
 
-const Hero = ({ desktopMode = false }: { desktopMode?: boolean }) => {
+type HeroProps = {
+  desktopMode?: boolean;
+  activeTool: "metadata" | "repair";
+  onToolChange: (tool: "metadata" | "repair") => void;
+};
+
+const Hero = ({ desktopMode = false, activeTool, onToolChange }: HeroProps) => {
   return (
     <div className="relative w-full overflow-hidden rounded-[28px] border border-white/15 bg-background/80 p-6 shadow-xl backdrop-blur md:p-8 dark:border-white/10 dark:bg-white/5">
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_left,_rgba(9,115,220,0.16),_transparent_36%),radial-gradient(circle_at_bottom_right,_rgba(11,16,23,0.08),_transparent_34%)] dark:bg-[radial-gradient(circle_at_top_left,_rgba(88,150,243,0.22),_transparent_34%),radial-gradient(circle_at_bottom_right,_rgba(80,170,255,0.14),_transparent_28%)]" />
@@ -40,26 +47,41 @@ const Hero = ({ desktopMode = false }: { desktopMode?: boolean }) => {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-3">
-          <Badge variant="secondary" className="text-xs sm:text-sm">
-            <Lock />
-            Private
+        <div className="flex flex-col gap-4 pt-2 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-col gap-3 md:flex-row md:items-stretch">
+            <Button
+              className="h-auto flex-1 justify-start gap-3 rounded-2xl px-4 py-4 text-left md:min-w-[260px]"
+              variant={activeTool === "metadata" ? "default" : "outline"}
+              onClick={() => onToolChange("metadata")}
+            >
+              <WandSparkles className="size-5 shrink-0" />
+              <span className="flex flex-col items-start">
+                <span>Metadata Cleaner</span>
+                <span className="text-xs font-normal opacity-80">Strip EXIF, PDF, DOCX, audio, and video metadata locally.</span>
+              </span>
+            </Button>
+
+            <Button
+              className="h-auto flex-1 justify-start gap-3 rounded-2xl px-4 py-4 text-left md:min-w-[260px]"
+              variant={activeTool === "repair" ? "default" : "outline"}
+              disabled={!desktopMode}
+              onClick={() => onToolChange("repair")}
+            >
+              <Clapperboard className="size-5 shrink-0" />
+              <span className="flex flex-col items-start">
+                <span className="flex items-center gap-2">
+                  Video Healer
+                  {!desktopMode && <Badge variant="secondary">Desktop only</Badge>}
+                </span>
+                <span className="text-xs font-normal opacity-80">Run ffmpeg and reference-based recovery against damaged files.</span>
+              </span>
+            </Button>
+          </div>
+
+          <Badge variant="secondary" className="gap-2 self-start rounded-full px-3 py-1 text-xs sm:text-sm lg:self-center">
+            <ShieldCheck />
+            Local-first workflow
           </Badge>
-          <Badge variant="secondary" className="text-xs sm:text-sm">
-            <WandSparkles />
-            Metadata cleanup
-          </Badge>
-          {desktopMode ? (
-            <Badge variant="secondary" className="text-xs sm:text-sm">
-              <Clapperboard />
-              Video repair
-            </Badge>
-          ) : (
-            <Badge variant="secondary" className="text-xs sm:text-sm">
-              <ShieldCheck />
-              Works offline
-            </Badge>
-          )}
         </div>
       </div>
     </div>

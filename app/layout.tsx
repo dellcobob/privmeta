@@ -4,7 +4,6 @@ import Footer from "@/components/Footer";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { Toaster } from "@/components/ui/sonner";
 import { Analytics } from "@vercel/analytics/react";
-import DesktopTitlebar from "@/components/DesktopTitlebar";
 import localFont from "next/font/local";
 import "./globals.css";
 
@@ -168,7 +167,6 @@ export default function RootLayout({
       <body suppressHydrationWarning className={`antialiased min-h-screen flex flex-col ${roboto.variable} font-roboto`}>
         {!isDesktopBuild && <Analytics />}
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-          {isDesktopBuild && <DesktopTitlebar />}
           <div className="flex flex-col flex-1">
             {!isDesktopBuild && <Navbar />}
             <main className="flex-1">{children}</main>

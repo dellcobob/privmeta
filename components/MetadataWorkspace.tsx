@@ -5,6 +5,7 @@ import DisableInternet from "@/components/DisableInternet";
 import Dropzone from "@/components/Dropzone";
 import ShareFunctions from "@/components/ShareFunctions";
 import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { DesktopNativeMetadataItemResult, DesktopNativeMetadataResult, DesktopPickPathOptions } from "@/lib/desktop";
@@ -25,6 +26,14 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 type ErrorType = "file_count" | "unsupported_format" | "file_too_large" | "general" | "dropzone_error";
+type MetadataComparisonStatus = "removed" | "changed" | "unchanged" | "added" | "before_only";
+type MetadataComparisonRow = {
+  key: string;
+  before: string | null;
+  after: string | null;
+  status: MetadataComparisonStatus;
+};
+
 const LARGE_MEDIA_WASM_THRESHOLD_MB = 512;
 const NATIVE_MEDIA_FILTER_EXTENSIONS = ["mp4", "mov", "m4v", "avi", "webm", "mkv", "wmv", "ts", "mp3", "wav", "flac", "aac", "ogg", "m4a"];
 const getBaseName = (inputPath: string) => inputPath.split(/[/\\]/).pop() || inputPath;
@@ -94,6 +103,71 @@ async function saveBlobWithDesktopDialog(blob: Blob, defaultPath: string): Promi
   return !result.canceled;
 }
 
+const metadataStatusLabel: Record<MetadataComparisonStatus, string> = {
+  removed: "Removed",
+  changed: "Changed",
+  unchanged: "Unchanged",
+  added: "Added",
+  before_only: "Before only",
+};
+
+const metadataRowClassName: Record<MetadataComparisonStatus, string> = {
+  removed: "bg-emerald-500/[0.06] dark:bg-emerald-400/[0.06]",
+  changed: "bg-amber-500/[0.08] dark:bg-amber-400/[0.08]",
+  unchanged: "",
+  added: "bg-sky-500/[0.06] dark:bg-sky-400/[0.06]",
+  before_only: "bg-black/[0.015] dark:bg-white/[0.015]",
+};
+
+const metadataStatusBadgeClassName: Record<MetadataComparisonStatus, string> = {
+  removed: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-400/10 dark:text-emerald-300",
+  changed: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-300",
+  unchanged: "border-black/10 bg-black/[0.03] text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]",
+  added: "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:border-sky-400/30 dark:bg-sky-400/10 dark:text-sky-300",
+  before_only: "border-black/10 bg-black/[0.03] text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]",
+};
+
+function buildMetadataComparisonRows(item: DesktopNativeMetadataItemResult): MetadataComparisonRow[] {
+  if (!item.metadata) {
+    return [];
+  }
+
+  const beforeMap = new Map(item.metadata.before.fields.map((field) => [field.key, field.value]));
+  const afterFields = item.metadata.after?.fields ?? [];
+  const afterMap = new Map(afterFields.map((field) => [field.key, field.value]));
+
+  if (!item.metadata.after) {
+    return item.metadata.before.fields.map((field) => ({
+      key: field.key,
+      before: field.value,
+      after: null,
+      status: "before_only",
+    }));
+  }
+
+  return Array.from(new Set([...beforeMap.keys(), ...afterMap.keys()]))
+    .sort((left, right) => left.localeCompare(right))
+    .map((key) => {
+      const before = beforeMap.get(key) ?? null;
+      const after = afterMap.get(key) ?? null;
+
+      if (before === null) {
+        return { key, before, after, status: "added" };
+      }
+
+      if (after === null) {
+        return { key, before, after, status: "removed" };
+      }
+
+      return {
+        key,
+        before,
+        after,
+        status: before === after ? "unchanged" : "changed",
+      };
+    });
+}
+
 export default function MetadataWorkspace({ desktopMode }: { desktopMode: boolean }) {
   const [bridgeReady, setBridgeReady] = useState(false);
   const desktopBridge = bridgeReady ? window.desktopBridge : undefined;
@@ -105,6 +179,7 @@ export default function MetadataWorkspace({ desktopMode }: { desktopMode: boolea
   const [nativeRunning, setNativeRunning] = useState(false);
   const [nativeResult, setNativeResult] = useState<DesktopNativeMetadataResult | null>(null);
   const [showNativeTools, setShowNativeTools] = useState(false);
+  const [showAllMetadataRowsByItem, setShowAllMetadataRowsByItem] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     setBridgeReady(true);
@@ -330,6 +405,7 @@ export default function MetadataWorkspace({ desktopMode }: { desktopMode: boolea
 
     setNativeRunning(true);
     setNativeResult(null);
+    setShowAllMetadataRowsByItem({});
     try {
       const result = await desktopBridge.cleanMetadataNative({
         inputPaths: nativePaths,
@@ -353,11 +429,19 @@ export default function MetadataWorkspace({ desktopMode }: { desktopMode: boolea
     const statusColor =
       item.status === "cleaned" ? "text-emerald-600 dark:text-emerald-400" : item.status === "failed" ? "text-red-600 dark:text-red-400" : "text-amber-600 dark:text-amber-400";
     const fileName = getBaseName(item.inputPath);
-    const removedPreview = item.metadata?.removedKeys.slice(0, 10) || [];
-    const beforeFieldsPreview = item.metadata?.before.fields.slice(0, 8) || [];
+    const itemKey = `${item.inputPath}-${index}`;
+    const comparisonRows = buildMetadataComparisonRows(item);
+    const primaryRows =
+      item.metadata?.after
+        ? comparisonRows.filter((row) => row.status === "removed" || row.status === "changed")
+        : comparisonRows;
+    const showAllRows = showAllMetadataRowsByItem[itemKey] ?? false;
+    const visibleRows = showAllRows || primaryRows.length === 0 ? comparisonRows : primaryRows;
+    const hiddenRowCount = Math.max(comparisonRows.length - visibleRows.length, 0);
+    const canToggleRows = comparisonRows.length > primaryRows.length;
 
     return (
-      <details key={`${item.inputPath}-${index}`} className="rounded-2xl border border-black/10 bg-background/70 p-3 dark:border-white/10">
+      <details key={itemKey} className="rounded-2xl border border-black/10 bg-background/70 p-3 dark:border-white/10">
         <summary className="flex cursor-pointer items-center justify-between gap-2">
           <span className="truncate text-sm font-medium">{fileName}</span>
           <span className={`shrink-0 text-xs font-semibold ${statusColor}`}>{item.status.toUpperCase()}</span>
@@ -367,7 +451,7 @@ export default function MetadataWorkspace({ desktopMode }: { desktopMode: boolea
           {item.outputPath && <p>Output: {item.outputPath}</p>}
           {item.metadata && (
             <>
-              <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
                 <div className="rounded-md border border-black/10 bg-black/[0.03] p-2 dark:border-white/10 dark:bg-white/[0.03]">
                   <p className="text-[10px] uppercase tracking-wide">Before</p>
                   <p className="text-sm font-semibold text-foreground">{item.metadata.before.count}</p>
@@ -380,34 +464,69 @@ export default function MetadataWorkspace({ desktopMode }: { desktopMode: boolea
                   <p className="text-[10px] uppercase tracking-wide">Removed</p>
                   <p className="text-sm font-semibold text-foreground">{item.metadata.removedKeys.length}</p>
                 </div>
+                <div className="rounded-md border border-black/10 bg-black/[0.03] p-2 dark:border-white/10 dark:bg-white/[0.03]">
+                  <p className="text-[10px] uppercase tracking-wide">Changed</p>
+                  <p className="text-sm font-semibold text-foreground">{item.metadata.changedKeys.length}</p>
+                </div>
               </div>
 
-              {removedPreview.length > 0 && (
-                <div>
-                  <p className="mb-1 font-semibold text-foreground">Removed keys</p>
-                  <p>{removedPreview.join(", ")}{item.metadata.removedKeys.length > removedPreview.length ? "..." : ""}</p>
-                </div>
-              )}
-
-              {item.metadata.changedKeys.length > 0 && (
-                <div>
-                  <p className="mb-1 font-semibold text-foreground">Changed keys</p>
-                  <p>{item.metadata.changedKeys.join(", ")}</p>
-                </div>
-              )}
-
-              {beforeFieldsPreview.length > 0 && (
-                <details>
-                  <summary className="cursor-pointer font-semibold text-foreground">Metadata snapshot (before cleanup)</summary>
-                  <div className="mt-2 space-y-1 rounded-md border border-black/10 bg-black/[0.03] p-2 dark:border-white/10 dark:bg-white/[0.03]">
-                    {beforeFieldsPreview.map((field) => (
-                      <p key={`${field.key}:${field.value}`} className="break-all">
-                        {field.key} = {field.value}
-                      </p>
-                    ))}
-                    {item.metadata.before.fields.length > beforeFieldsPreview.length && <p>...and more</p>}
+              {comparisonRows.length > 0 ? (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-semibold text-foreground">Metadata comparison</p>
+                    {canToggleRows && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 px-2 text-xs"
+                        onClick={() =>
+                          setShowAllMetadataRowsByItem((current) => ({
+                            ...current,
+                            [itemKey]: !showAllRows,
+                          }))
+                        }
+                      >
+                        {showAllRows ? "Show changes only" : `Show all rows (${comparisonRows.length})`}
+                      </Button>
+                    )}
                   </div>
-                </details>
+                  <p className="text-[11px] text-muted-foreground">
+                    {showAllRows
+                      ? `Showing all ${comparisonRows.length} metadata row(s).`
+                      : hiddenRowCount > 0
+                        ? `Showing ${visibleRows.length} changed or removed row(s).`
+                        : `Showing ${visibleRows.length} metadata row(s).`}
+                  </p>
+                  <div className="overflow-x-auto rounded-md border border-black/10 bg-black/[0.03] dark:border-white/10 dark:bg-white/[0.03]">
+                    <table className="min-w-full table-fixed border-collapse text-left text-xs">
+                      <thead className="bg-black/[0.04] text-[10px] uppercase tracking-wide text-muted-foreground dark:bg-white/[0.04]">
+                        <tr>
+                          <th className="w-48 px-3 py-2 font-semibold">Field</th>
+                          <th className="w-[16rem] px-3 py-2 font-semibold">Before</th>
+                          <th className="w-[16rem] px-3 py-2 font-semibold">After</th>
+                          <th className="w-28 px-3 py-2 font-semibold">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {visibleRows.map((row) => (
+                          <tr key={row.key} className={`border-t border-black/10 align-top dark:border-white/10 ${metadataRowClassName[row.status]}`}>
+                            <td className="px-3 py-2 font-medium text-foreground">{row.key}</td>
+                            <td className="px-3 py-2 whitespace-pre-wrap break-all">{row.before ?? "—"}</td>
+                            <td className="px-3 py-2 whitespace-pre-wrap break-all">{row.after ?? "—"}</td>
+                            <td className="px-3 py-2">
+                              <Badge variant="outline" className={metadataStatusBadgeClassName[row.status]}>
+                                {metadataStatusLabel[row.status]}
+                              </Badge>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">No metadata fields were reported for this file.</p>
               )}
             </>
           )}

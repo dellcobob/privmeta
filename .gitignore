@@ -68,3 +68,15 @@ next-env.d.ts
 /archives/
 /*.tar.gz
 /*.tgz
+
+# vendor binaries (downloaded at setup, not committed)
+desktop/vendor/realesrgan/*.exe
+desktop/vendor/realesrgan/*.dll
+desktop/vendor/realesrgan/models/
+desktop/vendor/realesrgan/LICENSE
+desktop/vendor/realesrgan/README.md
+desktop/vendor/video2x/*.exe
+desktop/vendor/video2x/*.dll
+desktop/vendor/swinir/*.pth
+desktop/vendor/swinir/*.py
+desktop/vendor/swinir/models/

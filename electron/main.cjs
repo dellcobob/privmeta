@@ -6,9 +6,13 @@ const os = require("os");
 const path = require("path");
 const { spawn } = require("child_process");
 const {
+  buildRealesrganArgs,
+  buildSwinirArgs,
+  buildVideo2xArgs,
   isSafeExternalUrl,
   isTrustedRendererUrl,
   resolveStaticPath,
+  vendorPath,
   versionAtLeast,
 } = require("./main-utils.cjs");
 
@@ -33,6 +37,7 @@ const mimeTypes = {
 let mainWindow = null;
 let staticServer = null;
 let activeRepairProcess = null;
+let activeEnhancerProcess = null;
 let cachedPythonRuntime = null;
 let recoveryDialogOpen = false;
 
@@ -71,9 +76,21 @@ function preloadPath() {
 }
 
 function videoHealerScriptPath() {
-  return isDev
-    ? path.join(appRoot(), "desktop", "vendor", "video-healer", "video_healer.py")
-    : path.join(process.resourcesPath, "video-healer", "video_healer.py");
+  return vendorPath(isDev, appRoot(), "video-healer", "video_healer.py");
+}
+
+function realesrganBinaryPath() {
+  const binary = process.platform === "win32" ? "realesrgan-ncnn-vulkan.exe" : "realesrgan-ncnn-vulkan";
+  return vendorPath(isDev, appRoot(), "realesrgan", binary);
+}
+
+function video2xBinaryPath() {
+  const binary = process.platform === "win32" ? "video2x.exe" : "video2x";
+  return vendorPath(isDev, appRoot(), "video2x", binary);
+}
+
+function swinirScriptPath() {
+  return vendorPath(isDev, appRoot(), "swinir", "main_test_swinir.py");
 }
 
 function suggestedOutputPath() {
@@ -514,10 +531,72 @@ async function probeBinary(command, args) {
   };
 }
 
+function spawnEnhancerProcess(command, args, sendLog, spawnOptions) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, {
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, PYTHONUNBUFFERED: "1" },
+      ...spawnOptions,
+    });
+
+    activeEnhancerProcess = child;
+    const stdout = [];
+    const stderr = [];
+
+    child.stdout.on("data", (chunk) => {
+      const text = chunk.toString();
+      stdout.push(text);
+      sendLog("stdout", text);
+    });
+
+    child.stderr.on("data", (chunk) => {
+      const text = chunk.toString();
+      stderr.push(text);
+      sendLog("stderr", text);
+    });
+
+    child.on("error", (error) => {
+      activeEnhancerProcess = null;
+      reject(error);
+    });
+
+    child.on("close", (code) => {
+      activeEnhancerProcess = null;
+      resolve({
+        code: code ?? 1,
+        success: code === 0,
+        stdout: stdout.join(""),
+        stderr: stderr.join(""),
+      });
+    });
+  });
+}
+
+function probeVendorBinary(binaryPath, label) {
+  if (fs.existsSync(binaryPath)) {
+    return { ok: true, version: "Available", error: null, command: binaryPath };
+  }
+  return { ok: false, version: null, error: `${label} not found. Place binary at: ${binaryPath}`, command: binaryPath };
+}
+
 async function runtimeInfo() {
   const python = await resolvePythonRuntime();
   const ffmpeg = await probeBinary("ffmpeg", ["-version"]);
   const ffprobe = await probeBinary("ffprobe", ["-version"]);
+
+  const realesrgan = probeVendorBinary(realesrganBinaryPath(), "realesrgan-ncnn-vulkan");
+  const video2x = probeVendorBinary(video2xBinaryPath(), "video2x");
+
+  let swinir;
+  const swinirScript = swinirScriptPath();
+  if (fs.existsSync(swinirScript) && python.ok) {
+    swinir = { ok: true, version: `SwinIR (Python ${python.version})`, error: null, command: swinirScript };
+  } else if (!fs.existsSync(swinirScript)) {
+    swinir = { ok: false, version: null, error: `SwinIR script not found. Place at: ${swinirScript}`, command: swinirScript };
+  } else {
+    swinir = { ok: false, version: null, error: "SwinIR requires Python 3.10+.", command: swinirScript };
+  }
 
   return {
     isDesktop: true,
@@ -540,6 +619,9 @@ async function runtimeInfo() {
           },
       ffmpeg,
       ffprobe,
+      realesrgan,
+      video2x,
+      swinir,
     },
   };
 }
@@ -970,6 +1052,251 @@ function registerIpcHandlers() {
       });
     });
   });
+
+  // ── Image Enhancer ──────────────────────────────────────────────
+
+  handleIpc("image-enhancer:run", async (event, options) => {
+    if (activeEnhancerProcess) {
+      throw new Error("An enhancer job is already running.");
+    }
+
+    if (!options || typeof options !== "object") {
+      throw new Error("Image enhancer options are required.");
+    }
+
+    if (!options.inputPaths?.length || !options.outputPath) {
+      throw new Error("Input file(s) and output path are required.");
+    }
+
+    const engine = options.engine;
+    if (!["realesrgan", "video2x", "swinir"].includes(engine)) {
+      throw new Error(`Unknown engine: ${engine}`);
+    }
+
+    const outputPath = path.resolve(options.outputPath);
+    await fsp.mkdir(outputPath, { recursive: true });
+
+    const senderWindow = BrowserWindow.fromWebContents(event.sender);
+    const sendLog = (stream, text) => {
+      if (!senderWindow || senderWindow.isDestroyed()) return;
+      senderWindow.webContents.send("image-enhancer:log", {
+        stream, text, timestamp: new Date().toISOString(),
+      });
+    };
+
+    let cmd;
+    if (engine === "realesrgan") {
+      const binPath = realesrganBinaryPath();
+      if (!fs.existsSync(binPath)) throw new Error(`Real-ESRGAN binary not found at ${binPath}`);
+      // Process each file individually for progress tracking
+      const allStdout = [];
+      const allStderr = [];
+      for (const inputFile of options.inputPaths) {
+        const absInput = path.resolve(inputFile);
+        const ext = options.outputFormat || "png";
+        const outName = path.basename(absInput, path.extname(absInput)) + `_enhanced.${ext}`;
+        const outFile = path.join(outputPath, outName);
+        cmd = buildRealesrganArgs(binPath, {
+          ...options, inputPath: absInput, outputPath: outFile, outputFormat: ext,
+        });
+        sendLog("stdout", `Enhancing: ${path.basename(absInput)}`);
+        const result = await spawnEnhancerProcess(cmd.command, cmd.args, sendLog, cmd.cwd ? { cwd: cmd.cwd } : undefined);
+        allStdout.push(result.stdout);
+        allStderr.push(result.stderr);
+        if (!result.success) {
+          sendLog("stderr", `Failed: ${path.basename(absInput)}`);
+        }
+      }
+      return {
+        code: 0, success: true,
+        stdout: allStdout.join("\n"), stderr: allStderr.join("\n"),
+        outputPath, reportPath: "",
+      };
+    } else if (engine === "video2x") {
+      const binPath = video2xBinaryPath();
+      if (!fs.existsSync(binPath)) throw new Error(`Video2X binary not found at ${binPath}`);
+      const allStdout = [];
+      const allStderr = [];
+      for (const inputFile of options.inputPaths) {
+        const absInput = path.resolve(inputFile);
+        const ext = options.outputFormat || "png";
+        const outName = path.basename(absInput, path.extname(absInput)) + `_enhanced.${ext}`;
+        const outFile = path.join(outputPath, outName);
+        cmd = buildVideo2xArgs(binPath, { ...options, inputPath: absInput, outputPath: outFile });
+        sendLog("stdout", `Enhancing: ${path.basename(absInput)}`);
+        const result = await spawnEnhancerProcess(cmd.command, cmd.args, sendLog, cmd.cwd ? { cwd: cmd.cwd } : undefined);
+        allStdout.push(result.stdout);
+        allStderr.push(result.stderr);
+      }
+      return {
+        code: 0, success: true,
+        stdout: allStdout.join("\n"), stderr: allStderr.join("\n"),
+        outputPath, reportPath: "",
+      };
+    } else if (engine === "swinir") {
+      const scriptPath = swinirScriptPath();
+      if (!fs.existsSync(scriptPath)) throw new Error(`SwinIR script not found at ${scriptPath}`);
+      const python = await resolvePythonRuntime();
+      if (!python.ok) throw new Error(python.error || "Python 3.10+ is required for SwinIR.");
+      // SwinIR works on directories — copy inputs to temp dir
+      const tmpDir = path.join(os.tmpdir(), `privmeta-swinir-${Date.now()}`);
+      await fsp.mkdir(tmpDir, { recursive: true });
+      for (const inputFile of options.inputPaths) {
+        const absInput = path.resolve(inputFile);
+        await fsp.copyFile(absInput, path.join(tmpDir, path.basename(absInput)));
+      }
+      cmd = buildSwinirArgs(python.command, python.prefixArgs, scriptPath, {
+        ...options, inputPath: tmpDir, outputPath,
+      });
+      sendLog("stdout", `Running SwinIR on ${options.inputPaths.length} file(s)...`);
+      const result = await spawnEnhancerProcess(cmd.command, cmd.args, sendLog, cmd.cwd ? { cwd: cmd.cwd } : undefined);
+      await fsp.rm(tmpDir, { recursive: true, force: true });
+      return {
+        code: result.code, success: result.success,
+        stdout: result.stdout, stderr: result.stderr,
+        outputPath, reportPath: "",
+      };
+    }
+  });
+
+  // ── Video Enhancer ──────────────────────────────────────────────
+
+  handleIpc("video-enhancer:run", async (event, options) => {
+    if (activeEnhancerProcess) {
+      throw new Error("An enhancer job is already running.");
+    }
+
+    if (!options || typeof options !== "object") {
+      throw new Error("Video enhancer options are required.");
+    }
+
+    if (!options.inputPath || !options.outputPath) {
+      throw new Error("Input and output paths are required.");
+    }
+
+    const engine = options.engine;
+    if (!["realesrgan", "video2x", "swinir"].includes(engine)) {
+      throw new Error(`Unknown engine: ${engine}`);
+    }
+
+    const inputPath = path.resolve(options.inputPath);
+    const outputPath = path.resolve(options.outputPath);
+
+    const inputStat = await fsp.stat(inputPath).catch(() => null);
+    if (!inputStat || !inputStat.isFile()) {
+      throw new Error("Input path must be an existing video file.");
+    }
+
+    await fsp.mkdir(path.dirname(outputPath), { recursive: true });
+
+    const senderWindow = BrowserWindow.fromWebContents(event.sender);
+    const sendLog = (stream, text) => {
+      if (!senderWindow || senderWindow.isDestroyed()) return;
+      senderWindow.webContents.send("video-enhancer:log", {
+        stream, text, timestamp: new Date().toISOString(),
+      });
+    };
+
+    // Video2X handles video natively
+    if (engine === "video2x") {
+      const binPath = video2xBinaryPath();
+      if (!fs.existsSync(binPath)) throw new Error(`Video2X binary not found at ${binPath}`);
+      const cmd = buildVideo2xArgs(binPath, { ...options, inputPath, outputPath });
+      sendLog("stdout", "Running Video2X...");
+      const result = await spawnEnhancerProcess(cmd.command, cmd.args, sendLog, cmd.cwd ? { cwd: cmd.cwd } : undefined);
+      return {
+        code: result.code, success: result.success,
+        stdout: result.stdout, stderr: result.stderr,
+        outputPath, reportPath: "",
+      };
+    }
+
+    // Frame-based pipeline for Real-ESRGAN and SwinIR
+    const tmpFrames = path.join(os.tmpdir(), `privmeta-frames-${Date.now()}`);
+    const tmpEnhanced = path.join(os.tmpdir(), `privmeta-enhanced-${Date.now()}`);
+    await fsp.mkdir(tmpFrames, { recursive: true });
+    await fsp.mkdir(tmpEnhanced, { recursive: true });
+
+    try {
+      // Step 1: Probe video for fps
+      sendLog("stdout", "Probing video...");
+      const probeResult = await runCommand("ffprobe", [
+        "-v", "error", "-select_streams", "v:0",
+        "-show_entries", "stream=r_frame_rate,nb_frames",
+        "-of", "csv=p=0", inputPath,
+      ]);
+      const probeOutput = (probeResult.stdout || "").trim().split(",");
+      const fpsRaw = probeOutput[0] || "30/1";
+      const fpsParts = fpsRaw.split("/");
+      const fps = fpsParts.length === 2 ? (Number(fpsParts[0]) / Number(fpsParts[1])).toFixed(2) : fpsRaw;
+
+      // Step 2: Extract frames
+      sendLog("stdout", `Extracting frames at ${fps} fps...`);
+      const extractResult = await spawnEnhancerProcess("ffmpeg", [
+        "-i", inputPath, "-qscale:v", "1", "-vsync", "0",
+        path.join(tmpFrames, "frame%08d.png"),
+      ], sendLog);
+      if (!extractResult.success) {
+        throw new Error("Frame extraction failed: " + extractResult.stderr);
+      }
+
+      const frameFiles = (await fsp.readdir(tmpFrames)).filter((f) => f.endsWith(".png"));
+      sendLog("stdout", `Extracted ${frameFiles.length} frames. Enhancing...`);
+
+      // Step 3: Enhance frames
+      let enhanceResult;
+      if (engine === "realesrgan") {
+        const binPath = realesrganBinaryPath();
+        if (!fs.existsSync(binPath)) throw new Error(`Real-ESRGAN binary not found at ${binPath}`);
+        const cmd = buildRealesrganArgs(binPath, {
+          ...options, inputPath: tmpFrames, outputPath: tmpEnhanced,
+        });
+        enhanceResult = await spawnEnhancerProcess(cmd.command, cmd.args, sendLog, cmd.cwd ? { cwd: cmd.cwd } : undefined);
+      } else {
+        // SwinIR
+        const scriptPath = swinirScriptPath();
+        if (!fs.existsSync(scriptPath)) throw new Error(`SwinIR script not found at ${scriptPath}`);
+        const python = await resolvePythonRuntime();
+        if (!python.ok) throw new Error(python.error || "Python 3.10+ is required for SwinIR.");
+        const cmd = buildSwinirArgs(python.command, python.prefixArgs, scriptPath, {
+          ...options, inputPath: tmpFrames, outputPath: tmpEnhanced,
+        });
+        enhanceResult = await spawnEnhancerProcess(cmd.command, cmd.args, sendLog, cmd.cwd ? { cwd: cmd.cwd } : undefined);
+      }
+
+      if (!enhanceResult.success) {
+        throw new Error("Frame enhancement failed: " + enhanceResult.stderr);
+      }
+
+      const enhancedFiles = (await fsp.readdir(tmpEnhanced)).filter((f) => f.endsWith(".png"));
+      sendLog("stdout", `Enhanced ${enhancedFiles.length} frames. Re-encoding video...`);
+
+      // Step 4: Re-encode with audio
+      const encodeResult = await spawnEnhancerProcess("ffmpeg", [
+        "-framerate", fps,
+        "-i", path.join(tmpEnhanced, "frame%08d.png"),
+        "-i", inputPath,
+        "-map", "0:v", "-map", "1:a?",
+        "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
+        "-c:a", "copy", "-shortest",
+        outputPath,
+      ], sendLog);
+
+      if (!encodeResult.success) {
+        throw new Error("Re-encoding failed: " + encodeResult.stderr);
+      }
+
+      sendLog("stdout", "Done!");
+      return {
+        code: 0, success: true,
+        stdout: enhanceResult.stdout, stderr: enhanceResult.stderr,
+        outputPath, reportPath: "",
+      };
+    } finally {
+      await fsp.rm(tmpFrames, { recursive: true, force: true });
+      await fsp.rm(tmpEnhanced, { recursive: true, force: true });
+    }
+  });
 }
 
 async function loadRenderer() {
@@ -1024,6 +1351,10 @@ app.on("window-all-closed", () => {
 app.on("before-quit", () => {
   if (activeRepairProcess) {
     activeRepairProcess.kill();
+  }
+
+  if (activeEnhancerProcess) {
+    activeEnhancerProcess.kill();
   }
 
   if (staticServer?.server) {

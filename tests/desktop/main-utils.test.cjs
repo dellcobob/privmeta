@@ -6,6 +6,7 @@ const {
   isSafeExternalUrl,
   isTrustedRendererUrl,
   resolveStaticPath,
+  vendorPath,
   versionAtLeast,
 } = require("../../electron/main-utils.cjs");
 
@@ -31,6 +32,20 @@ test("versionAtLeast parses normal version strings", () => {
   assert.equal(versionAtLeast("3.11.4", 3, 10), true);
   assert.equal(versionAtLeast("Python 3.9.19", 3, 10), false);
   assert.equal(versionAtLeast("unknown", 3, 10), false);
+});
+
+test("vendorPath resolves dev and packaged paths", () => {
+  const root = path.join(path.sep, "app");
+
+  const devPath = vendorPath(true, root, "video-healer", "video_healer.py");
+  assert.equal(devPath, path.join(root, "desktop", "vendor", "video-healer", "video_healer.py"));
+
+  // Packaged mode uses process.resourcesPath — mock it for test
+  const origResources = process.resourcesPath;
+  process.resourcesPath = path.join(path.sep, "resources");
+  const pkgPath = vendorPath(false, root, "video-healer", "video_healer.py");
+  assert.equal(pkgPath, path.join(path.sep, "resources", "video-healer", "video_healer.py"));
+  process.resourcesPath = origResources;
 });
 
 test("URL trust helpers only allow intended navigation targets", () => {

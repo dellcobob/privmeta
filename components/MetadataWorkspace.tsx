@@ -168,7 +168,7 @@ function buildMetadataComparisonRows(item: DesktopNativeMetadataItemResult): Met
     });
 }
 
-export default function MetadataWorkspace({ desktopMode }: { desktopMode: boolean }) {
+export default function MetadataWorkspace({ desktopMode = false }: { desktopMode?: boolean }) {
   const [bridgeReady, setBridgeReady] = useState(false);
   const desktopBridge = bridgeReady ? window.desktopBridge : undefined;
   const [fileStore, setFileStore] = useState<File[]>([]);

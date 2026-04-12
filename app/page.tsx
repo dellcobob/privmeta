@@ -1,13 +1,15 @@
 "use client";
 
 import Hero from "@/components/Hero";
-import MetadataWorkspace from "@/components/MetadataWorkspace";
-import VideoHealerWorkspace from "@/components/VideoHealerWorkspace";
+import { tools, getToolById } from "@/lib/tool-registry";
 import { useState } from "react";
 
 export default function Home() {
   const isDesktopBuild = process.env.NEXT_PUBLIC_DESKTOP_BUILD === "1";
-  const [activeTool, setActiveTool] = useState<"metadata" | "repair">("metadata");
+  const [activeTool, setActiveTool] = useState(tools[0]?.id ?? "metadata");
+
+  const currentTool = getToolById(activeTool);
+  const WorkspaceComponent = currentTool?.component;
 
   return (
     <div className="relative w-full overflow-hidden">
@@ -16,7 +18,7 @@ export default function Home() {
         <div className="flex w-full max-w-6xl flex-col gap-6 px-[var(--space-lg)] py-[var(--space-xl)] sm:px-[var(--space-xl)] sm:py-[var(--space-2xl)]">
           <Hero desktopMode={isDesktopBuild} activeTool={activeTool} onToolChange={setActiveTool} />
 
-          {activeTool === "metadata" ? <MetadataWorkspace desktopMode={isDesktopBuild} /> : <VideoHealerWorkspace />}
+          {WorkspaceComponent && <WorkspaceComponent desktopMode={isDesktopBuild} />}
         </div>
       </div>
     </div>

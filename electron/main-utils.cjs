@@ -55,9 +55,58 @@ function isTrustedRendererUrl(currentUrl, targetUrl) {
   }
 }
 
+function vendorPath(isDev, appRoot, toolDir, filename) {
+  return isDev
+    ? path.join(appRoot, "desktop", "vendor", toolDir, filename)
+    : path.join(process.resourcesPath, toolDir, filename);
+}
+
+function buildRealesrganArgs(binaryPath, options) {
+  const cwd = path.dirname(binaryPath);
+  const args = [
+    "-i", options.inputPath,
+    "-o", options.outputPath,
+    "-n", options.model || "realesr-animevideov3",
+    "-s", String(options.scaleFactor || 4),
+    "-m", "models",
+  ];
+  if (options.tileSize && options.tileSize > 0) args.push("-t", String(options.tileSize));
+  if (options.gpuId && options.gpuId !== "auto") args.push("-g", options.gpuId);
+  if (options.outputFormat) args.push("-f", options.outputFormat);
+  return { command: binaryPath, args, cwd };
+}
+
+function buildVideo2xArgs(binaryPath, options) {
+  const args = [
+    "-i", options.inputPath,
+    "-o", options.outputPath,
+    "-p", options.model || "realesrgan",
+  ];
+  if (options.scaleFactor) args.push("-s", String(options.scaleFactor));
+  if (options.gpuId && options.gpuId !== "auto") args.push("-g", options.gpuId);
+  return { command: binaryPath, args };
+}
+
+function buildSwinirArgs(pythonCommand, prefixArgs, scriptPath, options) {
+  const args = [
+    ...prefixArgs,
+    scriptPath,
+    "--task", "real_sr",
+    "--scale", String(options.scaleFactor || 4),
+    "--folder_lq", options.inputPath,
+  ];
+  if (options.outputPath) args.push("--folder_gt", options.outputPath);
+  if (options.model) args.push("--model_path", options.model);
+  return { command: pythonCommand, args };
+}
+
 module.exports = {
+  buildRealesrganArgs,
+  buildSwinirArgs,
+  buildVideo2xArgs,
   isSafeExternalUrl,
   isTrustedRendererUrl,
   resolveStaticPath,
+  vendorPath,
   versionAtLeast,
 };

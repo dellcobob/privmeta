@@ -1,11 +1,12 @@
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
-import { Clapperboard, Lock, ShieldCheck, WandSparkles } from "lucide-react";
+import { Clapperboard, Lock, ShieldCheck } from "lucide-react";
+import { tools } from "@/lib/tool-registry";
 
 type HeroProps = {
   desktopMode?: boolean;
-  activeTool: "metadata" | "repair";
-  onToolChange: (tool: "metadata" | "repair") => void;
+  activeTool: string;
+  onToolChange: (tool: string) => void;
 };
 
 const Hero = ({ desktopMode = false, activeTool, onToolChange }: HeroProps) => {
@@ -47,38 +48,33 @@ const Hero = ({ desktopMode = false, activeTool, onToolChange }: HeroProps) => {
           </p>
         </div>
 
-        <div className="flex flex-col gap-4 pt-2 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-col gap-3 md:flex-row md:items-stretch">
-            <Button
-              className="h-auto flex-1 justify-start gap-3 rounded-2xl px-4 py-4 text-left md:min-w-[260px]"
-              variant={activeTool === "metadata" ? "default" : "outline"}
-              onClick={() => onToolChange("metadata")}
-            >
-              <WandSparkles className="size-5 shrink-0" />
-              <span className="flex flex-col items-start">
-                <span>Metadata Cleaner</span>
-                <span className="text-xs font-normal opacity-80">Strip EXIF, PDF, DOCX, audio, and video metadata locally.</span>
-              </span>
-            </Button>
-
-            <Button
-              className="h-auto flex-1 justify-start gap-3 rounded-2xl px-4 py-4 text-left md:min-w-[260px]"
-              variant={activeTool === "repair" ? "default" : "outline"}
-              disabled={!desktopMode}
-              onClick={() => onToolChange("repair")}
-            >
-              <Clapperboard className="size-5 shrink-0" />
-              <span className="flex flex-col items-start">
-                <span className="flex items-center gap-2">
-                  Video Healer
-                  {!desktopMode && <Badge variant="secondary">Desktop only</Badge>}
-                </span>
-                <span className="text-xs font-normal opacity-80">Run ffmpeg and reference-based recovery against damaged files.</span>
-              </span>
-            </Button>
+        <div className="flex flex-col gap-4 pt-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {tools.map((tool) => {
+              const disabled = tool.desktopOnly && !desktopMode;
+              return (
+                <Button
+                  key={tool.id}
+                  className="h-auto justify-start gap-3 rounded-2xl px-4 py-4 text-left"
+                  variant={activeTool === tool.id ? "default" : "outline"}
+                  disabled={disabled}
+                  onClick={() => onToolChange(tool.id)}
+                >
+                  <tool.icon className="size-5 shrink-0" />
+                  <span className="flex flex-col items-start overflow-hidden">
+                    <span className="flex items-center gap-2">
+                      {tool.name}
+                      {disabled && <Badge variant="secondary">Desktop only</Badge>}
+                      {tool.badge && <Badge variant="secondary">{tool.badge}</Badge>}
+                    </span>
+                    <span className="line-clamp-2 text-xs font-normal opacity-80">{tool.description}</span>
+                  </span>
+                </Button>
+              );
+            })}
           </div>
 
-          <Badge variant="secondary" className="gap-2 self-start rounded-full px-3 py-1 text-xs sm:text-sm lg:self-center">
+          <Badge variant="secondary" className="gap-2 self-start rounded-full px-3 py-1 text-xs sm:text-sm">
             <ShieldCheck />
             Local-first workflow
           </Badge>

@@ -26,4 +26,20 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.removeListener("video-healer:log", listener);
     };
   },
+  runVideoEnhancer: (options) => ipcRenderer.invoke("video-enhancer:run", options),
+  onVideoEnhancerLog: (callback) => {
+    const listener = (_event, entry) => callback(entry);
+    ipcRenderer.on("video-enhancer:log", listener);
+    return () => {
+      ipcRenderer.removeListener("video-enhancer:log", listener);
+    };
+  },
+  runImageEnhancer: (options) => ipcRenderer.invoke("image-enhancer:run", options),
+  onImageEnhancerLog: (callback) => {
+    const listener = (_event, entry) => callback(entry);
+    ipcRenderer.on("image-enhancer:log", listener);
+    return () => {
+      ipcRenderer.removeListener("image-enhancer:log", listener);
+    };
+  },
 });

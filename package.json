@@ -86,6 +86,21 @@
       {
         "from": "desktop/vendor/video-healer",
         "to": "video-healer"
+      },
+      {
+        "from": "desktop/vendor/realesrgan",
+        "to": "realesrgan",
+        "filter": ["!.gitkeep"]
+      },
+      {
+        "from": "desktop/vendor/video2x",
+        "to": "video2x",
+        "filter": ["!.gitkeep"]
+      },
+      {
+        "from": "desktop/vendor/swinir",
+        "to": "swinir",
+        "filter": ["!.gitkeep"]
       }
     ],
     "win": {

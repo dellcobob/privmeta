@@ -14,6 +14,9 @@ export type DesktopRuntimeInfo = {
     python: DesktopToolStatus;
     ffmpeg: DesktopToolStatus;
     ffprobe: DesktopToolStatus;
+    realesrgan: DesktopToolStatus;
+    video2x: DesktopToolStatus;
+    swinir: DesktopToolStatus;
   };
 };
 
@@ -102,6 +105,29 @@ export type DesktopNativeMetadataResult = {
   results: DesktopNativeMetadataItemResult[];
 };
 
+export type EnhancerEngine = "realesrgan" | "video2x" | "swinir";
+
+export type DesktopVideoEnhancerOptions = {
+  inputPath: string;
+  outputPath: string;
+  engine: EnhancerEngine;
+  model: string;
+  scaleFactor: number;
+  tileSize: number;
+  gpuId: string;
+};
+
+export type DesktopImageEnhancerOptions = {
+  inputPaths: string[];
+  outputPath: string;
+  engine: EnhancerEngine;
+  model: string;
+  scaleFactor: number;
+  tileSize: number;
+  gpuId: string;
+  outputFormat: string;
+};
+
 export type DesktopBridge = {
   isDesktop: true;
   getRuntimeInfo: () => Promise<DesktopRuntimeInfo>;
@@ -116,4 +142,8 @@ export type DesktopBridge = {
   cleanMetadataNative: (options: DesktopNativeMetadataOptions) => Promise<DesktopNativeMetadataResult>;
   onWindowState: (callback: (state: DesktopWindowState) => void) => () => void;
   onVideoHealerLog: (callback: (entry: DesktopLogEntry) => void) => () => void;
+  runVideoEnhancer: (options: DesktopVideoEnhancerOptions) => Promise<DesktopRunResult>;
+  onVideoEnhancerLog: (callback: (entry: DesktopLogEntry) => void) => () => void;
+  runImageEnhancer: (options: DesktopImageEnhancerOptions) => Promise<DesktopRunResult>;
+  onImageEnhancerLog: (callback: (entry: DesktopLogEntry) => void) => () => void;
 };

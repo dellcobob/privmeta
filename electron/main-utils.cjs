@@ -87,21 +87,43 @@ function buildVideo2xArgs(binaryPath, options) {
   return { command: binaryPath, args };
 }
 
-function buildSwinirArgs(pythonCommand, prefixArgs, scriptPath, options) {
+function buildSwinirArgs(pythonCommand, prefixArgs, scriptPath, modelsDir, options) {
   const args = [
     ...prefixArgs,
     scriptPath,
     "--task", "real_sr",
     "--scale", String(options.scaleFactor || 4),
+    "--large_model",
     "--folder_lq", options.inputPath,
   ];
   if (options.outputPath) args.push("--folder_gt", options.outputPath);
-  if (options.model) args.push("--model_path", options.model);
+  if (options.model && options.model !== "default") {
+    args.push("--model_path", path.join(modelsDir, options.model + ".pth"));
+  }
+  const tile = options.tileSize && options.tileSize > 0 ? options.tileSize : 256;
+  args.push("--tile", String(tile));
+  if (options.gpuId && options.gpuId !== "auto") args.push("--gpu_id", options.gpuId);
+  return { command: pythonCommand, args };
+}
+
+function buildSpandrelArgs(pythonCommand, prefixArgs, scriptPath, options) {
+  const args = [
+    ...prefixArgs,
+    scriptPath,
+    "--input", options.inputPath,
+    "--output", options.outputPath,
+    "--model", options.modelPath,
+  ];
+  const tile = options.tileSize && options.tileSize > 0 ? options.tileSize : 512;
+  args.push("--tile", String(tile));
+  if (options.gpuId && options.gpuId !== "auto") args.push("--gpu", options.gpuId);
+  if (options.outputFormat) args.push("--format", options.outputFormat);
   return { command: pythonCommand, args };
 }
 
 module.exports = {
   buildRealesrganArgs,
+  buildSpandrelArgs,
   buildSwinirArgs,
   buildVideo2xArgs,
   isSafeExternalUrl,

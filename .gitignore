@@ -80,3 +80,6 @@ desktop/vendor/video2x/*.dll
 desktop/vendor/swinir/*.pth
 desktop/vendor/swinir/*.py
 desktop/vendor/swinir/models/
+desktop/vendor/spandrel/models/
+desktop/vendor/spandrel/*.py
+desktop/vendor/spandrel/setup.ps1

@@ -32,6 +32,7 @@ type VideoEnhancerFormState = {
   outputPath: string;
   engine: EnhancerEngine;
   model: string;
+  modelPath: string;
   scaleFactor: number;
   tileSize: number;
   gpuId: string;
@@ -42,6 +43,7 @@ const initialState: VideoEnhancerFormState = {
   outputPath: "",
   engine: "realesrgan",
   model: "realesr-animevideov3",
+  modelPath: "",
   scaleFactor: 4,
   tileSize: 0,
   gpuId: "auto",
@@ -57,7 +59,13 @@ const ENGINE_MODELS: Record<EnhancerEngine, { value: string; label: string }[]> 
     { value: "realesrgan", label: "Real-ESRGAN (default)" },
   ],
   swinir: [
-    { value: "default", label: "SwinIR Real SR (default)" },
+    { value: "003_realSR_BSRGAN_DFOWMFC_s64w8_SwinIR-L_x4_GAN", label: "Real SR Large x4 GAN (best quality)" },
+  ],
+  spandrel: [
+    { value: "4xNomosUni_rgt_multijpg", label: "4x NomosUni RGT (JPEG compression, best for video)" },
+    { value: "2x-StarSample-V2-HQ", label: "2x StarSample V2 HQ (HAT-L, clean upscale)" },
+    { value: "001_classicalSR_DIV2K_s64w8_SwinIR-M_x8", label: "8x SwinIR-M classical SR" },
+    { value: "custom", label: "Custom model (browse to select)" },
   ],
 };
 
@@ -158,7 +166,7 @@ export default function VideoEnhancerWorkspace({ desktopMode = false }: { deskto
   }, [desktopBridge]);
 
   const availableEngines = runtime
-    ? (["realesrgan", "video2x", "swinir"] as const).filter((e) => runtime.tools[e]?.ok)
+    ? (["realesrgan", "video2x", "swinir", "spandrel"] as const).filter((e) => runtime.tools[e]?.ok)
     : [];
 
   const hasAnyEngine = availableEngines.length > 0;
@@ -264,9 +272,10 @@ export default function VideoEnhancerWorkspace({ desktopMode = false }: { deskto
             <ToolBadge label="Real-ESRGAN" status={runtime?.tools.realesrgan} />
             <ToolBadge label="Video2X" status={runtime?.tools.video2x} />
             <ToolBadge label="SwinIR" status={runtime?.tools.swinir} />
+            <ToolBadge label="Spandrel (Universal)" status={runtime?.tools.spandrel} />
           </div>
           <p className="text-xs text-muted-foreground">
-            Video2X processes video directly. Real-ESRGAN and SwinIR extract frames, enhance each, then re-encode.
+            Video2X processes video directly. Other engines extract frames, enhance each, then re-encode.
           </p>
         </SectionBlock>
 
@@ -284,9 +293,9 @@ export default function VideoEnhancerWorkspace({ desktopMode = false }: { deskto
                 setForm((prev) => ({ ...prev, engine, model: models[0]?.value ?? "" }));
               }}
             >
-              {(["realesrgan", "video2x", "swinir"] as const).map((e) => (
+              {(["realesrgan", "video2x", "swinir", "spandrel"] as const).map((e) => (
                 <option key={e} value={e} disabled={!runtime?.tools[e]?.ok}>
-                  {e === "realesrgan" ? "Real-ESRGAN" : e === "video2x" ? "Video2X" : "SwinIR"}
+                  {e === "realesrgan" ? "Real-ESRGAN" : e === "video2x" ? "Video2X" : e === "swinir" ? "SwinIR" : "Spandrel (Universal)"}
                   {!runtime?.tools[e]?.ok ? " (not installed)" : ""}
                 </option>
               ))}
@@ -306,6 +315,34 @@ export default function VideoEnhancerWorkspace({ desktopMode = false }: { deskto
               ))}
             </select>
           </div>
+
+          {/* Custom model file picker (spandrel only) */}
+          {form.engine === "spandrel" && form.model === "custom" && (
+            <div className="space-y-2">
+              <div className="text-sm font-medium">Model File</div>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Input
+                  readOnly
+                  value={form.modelPath ? form.modelPath.split(/[\\/]/).pop() || "" : ""}
+                  placeholder="Select a .pth or .safetensors file..."
+                  className="rounded-2xl"
+                />
+                <Button
+                  type="button" variant="outline" className="shrink-0 rounded-2xl" disabled={running}
+                  onClick={async () => {
+                    if (!desktopBridge) return;
+                    const paths = await desktopBridge.pickPath({
+                      type: "file",
+                      filters: [{ name: "Model Files", extensions: ["pth", "safetensors", "pt", "ckpt"] }],
+                    });
+                    if (paths.length) setForm((prev) => ({ ...prev, modelPath: paths[0] }));
+                  }}
+                >
+                  Browse
+                </Button>
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
             <div className="space-y-2">

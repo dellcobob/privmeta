@@ -101,6 +101,11 @@
         "from": "desktop/vendor/swinir",
         "to": "swinir",
         "filter": ["!.gitkeep"]
+      },
+      {
+        "from": "desktop/vendor/spandrel",
+        "to": "spandrel",
+        "filter": ["!.gitkeep", "!setup.ps1"]
       }
     ],
     "win": {

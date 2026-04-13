@@ -7,6 +7,7 @@ const path = require("path");
 const { spawn } = require("child_process");
 const {
   buildRealesrganArgs,
+  buildSpandrelArgs,
   buildSwinirArgs,
   buildVideo2xArgs,
   isSafeExternalUrl,
@@ -91,6 +92,22 @@ function video2xBinaryPath() {
 
 function swinirScriptPath() {
   return vendorPath(isDev, appRoot(), "swinir", "main_test_swinir.py");
+}
+
+function spandrelScriptPath() {
+  return vendorPath(isDev, appRoot(), "spandrel", "upscale.py");
+}
+
+function spandrelModelsDir() {
+  return isDev
+    ? path.join(appRoot(), "desktop", "vendor", "spandrel", "models")
+    : path.join(process.resourcesPath, "spandrel", "models");
+}
+
+function swinirModelsDir() {
+  return isDev
+    ? path.join(appRoot(), "desktop", "vendor", "swinir", "model_zoo", "swinir")
+    : path.join(process.resourcesPath, "swinir", "model_zoo", "swinir");
 }
 
 function suggestedOutputPath() {
@@ -590,12 +607,40 @@ async function runtimeInfo() {
 
   let swinir;
   const swinirScript = swinirScriptPath();
-  if (fs.existsSync(swinirScript) && python.ok) {
-    swinir = { ok: true, version: `SwinIR (Python ${python.version})`, error: null, command: swinirScript };
-  } else if (!fs.existsSync(swinirScript)) {
-    swinir = { ok: false, version: null, error: `SwinIR script not found. Place at: ${swinirScript}`, command: swinirScript };
-  } else {
+  if (!fs.existsSync(swinirScript)) {
+    swinir = { ok: false, version: null, error: `SwinIR not installed. Run setup.ps1 in desktop/vendor/swinir/`, command: swinirScript };
+  } else if (!python.ok) {
     swinir = { ok: false, version: null, error: "SwinIR requires Python 3.10+.", command: swinirScript };
+  } else {
+    // Check PyTorch + CUDA availability
+    const torchCheck = await runCommand(python.command, [
+      ...(python.prefixArgs || []),
+      "-c", "import torch; print('CUDA:' + str(torch.cuda.is_available()) + ' GPU:' + str(torch.cuda.device_count()) + ' PyTorch:' + torch.__version__)",
+    ], 15000);
+    if (torchCheck.ok && torchCheck.stdout) {
+      const output = torchCheck.stdout.trim();
+      swinir = { ok: true, version: `SwinIR (${output})`, error: null, command: swinirScript };
+    } else {
+      swinir = { ok: false, version: null, error: "PyTorch not installed. Run setup.ps1 in desktop/vendor/swinir/", command: swinirScript };
+    }
+  }
+
+  let spandrel;
+  const spandrelScript = spandrelScriptPath();
+  if (!fs.existsSync(spandrelScript)) {
+    spandrel = { ok: false, version: null, error: "Spandrel not installed. Run setup.ps1 in desktop/vendor/spandrel/", command: spandrelScript };
+  } else if (!python.ok) {
+    spandrel = { ok: false, version: null, error: "Spandrel requires Python 3.10+.", command: spandrelScript };
+  } else {
+    const spandrelCheck = await runCommand(python.command, [
+      ...(python.prefixArgs || []),
+      "-c", "import spandrel; print(spandrel.__version__)",
+    ], 15000);
+    if (spandrelCheck.ok && spandrelCheck.stdout) {
+      spandrel = { ok: true, version: `Spandrel ${spandrelCheck.stdout.trim()}`, error: null, command: spandrelScript };
+    } else {
+      spandrel = { ok: false, version: null, error: "spandrel not installed. Run: pip install spandrel spandrel_extra_arches", command: spandrelScript };
+    }
   }
 
   return {
@@ -622,6 +667,7 @@ async function runtimeInfo() {
       realesrgan,
       video2x,
       swinir,
+      spandrel,
     },
   };
 }
@@ -1069,7 +1115,7 @@ function registerIpcHandlers() {
     }
 
     const engine = options.engine;
-    if (!["realesrgan", "video2x", "swinir"].includes(engine)) {
+    if (!["realesrgan", "video2x", "swinir", "spandrel"].includes(engine)) {
       throw new Error(`Unknown engine: ${engine}`);
     }
 
@@ -1145,7 +1191,7 @@ function registerIpcHandlers() {
         const absInput = path.resolve(inputFile);
         await fsp.copyFile(absInput, path.join(tmpDir, path.basename(absInput)));
       }
-      cmd = buildSwinirArgs(python.command, python.prefixArgs, scriptPath, {
+      cmd = buildSwinirArgs(python.command, python.prefixArgs, scriptPath, swinirModelsDir(), {
         ...options, inputPath: tmpDir, outputPath,
       });
       sendLog("stdout", `Running SwinIR on ${options.inputPaths.length} file(s)...`);
@@ -1154,6 +1200,31 @@ function registerIpcHandlers() {
       return {
         code: result.code, success: result.success,
         stdout: result.stdout, stderr: result.stderr,
+        outputPath, reportPath: "",
+      };
+    } else if (engine === "spandrel") {
+      const scriptPath = spandrelScriptPath();
+      if (!fs.existsSync(scriptPath)) throw new Error(`Spandrel script not found at ${scriptPath}`);
+      const python = await resolvePythonRuntime();
+      if (!python.ok) throw new Error(python.error || "Python 3.10+ is required for Spandrel.");
+      const modelPath = options.modelPath || path.join(spandrelModelsDir(), options.model + ".pth");
+      if (!fs.existsSync(modelPath)) throw new Error(`Model file not found: ${modelPath}`);
+      // Spandrel handles single files and directories
+      const allStdout = [];
+      const allStderr = [];
+      for (const inputFile of options.inputPaths) {
+        const absInput = path.resolve(inputFile);
+        sendLog("stdout", `Enhancing: ${path.basename(absInput)}`);
+        cmd = buildSpandrelArgs(python.command, python.prefixArgs, scriptPath, {
+          ...options, inputPath: absInput, outputPath, modelPath, outputFormat: options.outputFormat || "png",
+        });
+        const result = await spawnEnhancerProcess(cmd.command, cmd.args, sendLog, cmd.cwd ? { cwd: cmd.cwd } : undefined);
+        allStdout.push(result.stdout);
+        allStderr.push(result.stderr);
+      }
+      return {
+        code: 0, success: true,
+        stdout: allStdout.join("\n"), stderr: allStderr.join("\n"),
         outputPath, reportPath: "",
       };
     }
@@ -1175,7 +1246,7 @@ function registerIpcHandlers() {
     }
 
     const engine = options.engine;
-    if (!["realesrgan", "video2x", "swinir"].includes(engine)) {
+    if (!["realesrgan", "video2x", "swinir", "spandrel"].includes(engine)) {
       throw new Error(`Unknown engine: ${engine}`);
     }
 
@@ -1252,14 +1323,24 @@ function registerIpcHandlers() {
           ...options, inputPath: tmpFrames, outputPath: tmpEnhanced,
         });
         enhanceResult = await spawnEnhancerProcess(cmd.command, cmd.args, sendLog, cmd.cwd ? { cwd: cmd.cwd } : undefined);
-      } else {
-        // SwinIR
+      } else if (engine === "swinir") {
         const scriptPath = swinirScriptPath();
         if (!fs.existsSync(scriptPath)) throw new Error(`SwinIR script not found at ${scriptPath}`);
         const python = await resolvePythonRuntime();
         if (!python.ok) throw new Error(python.error || "Python 3.10+ is required for SwinIR.");
-        const cmd = buildSwinirArgs(python.command, python.prefixArgs, scriptPath, {
+        const cmd = buildSwinirArgs(python.command, python.prefixArgs, scriptPath, swinirModelsDir(), {
           ...options, inputPath: tmpFrames, outputPath: tmpEnhanced,
+        });
+        enhanceResult = await spawnEnhancerProcess(cmd.command, cmd.args, sendLog, cmd.cwd ? { cwd: cmd.cwd } : undefined);
+      } else if (engine === "spandrel") {
+        const scriptPath = spandrelScriptPath();
+        if (!fs.existsSync(scriptPath)) throw new Error(`Spandrel script not found at ${scriptPath}`);
+        const python = await resolvePythonRuntime();
+        if (!python.ok) throw new Error(python.error || "Python 3.10+ is required for Spandrel.");
+        const modelPath = options.modelPath || path.join(spandrelModelsDir(), options.model + ".pth");
+        if (!fs.existsSync(modelPath)) throw new Error(`Model file not found: ${modelPath}`);
+        const cmd = buildSpandrelArgs(python.command, python.prefixArgs, scriptPath, {
+          ...options, inputPath: tmpFrames, outputPath: tmpEnhanced, modelPath,
         });
         enhanceResult = await spawnEnhancerProcess(cmd.command, cmd.args, sendLog, cmd.cwd ? { cwd: cmd.cwd } : undefined);
       }

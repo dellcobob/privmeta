@@ -69,6 +69,7 @@ const ENGINE_MODELS: Record<EnhancerEngine, { value: string; label: string }[]> 
     { value: "001_classicalSR_DIV2K_s64w8_SwinIR-M_x8", label: "8x SwinIR-M classical SR" },
     { value: "custom", label: "Custom model (browse to select)" },
   ],
+  temporal: [], // temporal is video-only, not shown in image enhancer
 };
 
 function formatLogLine(entry: DesktopLogEntry) {

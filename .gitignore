@@ -83,3 +83,6 @@ desktop/vendor/swinir/models/
 desktop/vendor/spandrel/models/
 desktop/vendor/spandrel/*.py
 desktop/vendor/spandrel/setup.ps1
+desktop/vendor/temporal/models/
+desktop/vendor/temporal/*.py
+desktop/vendor/temporal/setup.ps1

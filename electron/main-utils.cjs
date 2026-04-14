@@ -121,10 +121,26 @@ function buildSpandrelArgs(pythonCommand, prefixArgs, scriptPath, options) {
   return { command: pythonCommand, args };
 }
 
+function buildTemporalArgs(pythonCommand, prefixArgs, scriptPath, options) {
+  const args = [
+    ...prefixArgs,
+    scriptPath,
+    "--input", options.inputPath,
+    "--output", options.outputPath,
+    "--model", options.modelPath,
+  ];
+  const windowSize = options.windowSize && options.windowSize > 0 ? options.windowSize : 30;
+  args.push("--window", String(windowSize));
+  args.push("--overlap", "5");
+  if (options.gpuId && options.gpuId !== "auto") args.push("--gpu", options.gpuId);
+  return { command: pythonCommand, args };
+}
+
 module.exports = {
   buildRealesrganArgs,
   buildSpandrelArgs,
   buildSwinirArgs,
+  buildTemporalArgs,
   buildVideo2xArgs,
   isSafeExternalUrl,
   isTrustedRendererUrl,

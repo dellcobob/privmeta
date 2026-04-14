@@ -36,6 +36,7 @@ type VideoEnhancerFormState = {
   scaleFactor: number;
   tileSize: number;
   gpuId: string;
+  windowSize: number;
 };
 
 const initialState: VideoEnhancerFormState = {
@@ -47,6 +48,7 @@ const initialState: VideoEnhancerFormState = {
   scaleFactor: 4,
   tileSize: 0,
   gpuId: "auto",
+  windowSize: 30,
 };
 
 const ENGINE_MODELS: Record<EnhancerEngine, { value: string; label: string }[]> = {
@@ -66,6 +68,9 @@ const ENGINE_MODELS: Record<EnhancerEngine, { value: string; label: string }[]> 
     { value: "2x-StarSample-V2-HQ", label: "2x StarSample V2 HQ (HAT-L, clean upscale)" },
     { value: "001_classicalSR_DIV2K_s64w8_SwinIR-M_x8", label: "8x SwinIR-M classical SR" },
     { value: "custom", label: "Custom model (browse to select)" },
+  ],
+  temporal: [
+    { value: "RealBasicVSR_x4", label: "RealBasicVSR x4 (best for compressed video)" },
   ],
 };
 
@@ -166,7 +171,7 @@ export default function VideoEnhancerWorkspace({ desktopMode = false }: { deskto
   }, [desktopBridge]);
 
   const availableEngines = runtime
-    ? (["realesrgan", "video2x", "swinir", "spandrel"] as const).filter((e) => runtime.tools[e]?.ok)
+    ? (["realesrgan", "video2x", "swinir", "spandrel", "temporal"] as const).filter((e) => runtime.tools[e]?.ok)
     : [];
 
   const hasAnyEngine = availableEngines.length > 0;
@@ -273,6 +278,7 @@ export default function VideoEnhancerWorkspace({ desktopMode = false }: { deskto
             <ToolBadge label="Video2X" status={runtime?.tools.video2x} />
             <ToolBadge label="SwinIR" status={runtime?.tools.swinir} />
             <ToolBadge label="Spandrel (Universal)" status={runtime?.tools.spandrel} />
+            <ToolBadge label="Temporal (RealBasicVSR)" status={runtime?.tools.temporal} />
           </div>
           <p className="text-xs text-muted-foreground">
             Video2X processes video directly. Other engines extract frames, enhance each, then re-encode.
@@ -293,9 +299,9 @@ export default function VideoEnhancerWorkspace({ desktopMode = false }: { deskto
                 setForm((prev) => ({ ...prev, engine, model: models[0]?.value ?? "" }));
               }}
             >
-              {(["realesrgan", "video2x", "swinir", "spandrel"] as const).map((e) => (
+              {(["realesrgan", "video2x", "swinir", "spandrel", "temporal"] as const).map((e) => (
                 <option key={e} value={e} disabled={!runtime?.tools[e]?.ok}>
-                  {e === "realesrgan" ? "Real-ESRGAN" : e === "video2x" ? "Video2X" : e === "swinir" ? "SwinIR" : "Spandrel (Universal)"}
+                  {e === "realesrgan" ? "Real-ESRGAN" : e === "video2x" ? "Video2X" : e === "swinir" ? "SwinIR" : e === "spandrel" ? "Spandrel (Universal)" : "Temporal (RealBasicVSR)"}
                   {!runtime?.tools[e]?.ok ? " (not installed)" : ""}
                 </option>
               ))}
@@ -382,6 +388,24 @@ export default function VideoEnhancerWorkspace({ desktopMode = false }: { deskto
               />
             </div>
           </div>
+
+          {/* Window size (temporal engine only) */}
+          {form.engine === "temporal" && (
+            <div className="space-y-2">
+              <div className="text-sm font-medium">Window Size (frames per batch)</div>
+              <Input
+                className="rounded-2xl"
+                type="number"
+                value={form.windowSize}
+                disabled={running}
+                placeholder="30"
+                onChange={(e) => setForm((prev) => ({ ...prev, windowSize: Number(e.target.value) }))}
+              />
+              <p className="text-xs text-muted-foreground">
+                Each frame borrows detail from this many neighbors. Higher = better quality but more VRAM.
+              </p>
+            </div>
+          )}
         </SectionBlock>
 
         {/* File Selection */}

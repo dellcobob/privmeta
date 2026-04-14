@@ -18,6 +18,7 @@ export type DesktopRuntimeInfo = {
     video2x: DesktopToolStatus;
     swinir: DesktopToolStatus;
     spandrel: DesktopToolStatus;
+    temporal: DesktopToolStatus;
   };
 };
 
@@ -106,7 +107,7 @@ export type DesktopNativeMetadataResult = {
   results: DesktopNativeMetadataItemResult[];
 };
 
-export type EnhancerEngine = "realesrgan" | "video2x" | "swinir" | "spandrel";
+export type EnhancerEngine = "realesrgan" | "video2x" | "swinir" | "spandrel" | "temporal";
 
 export type DesktopVideoEnhancerOptions = {
   inputPath: string;
@@ -117,6 +118,7 @@ export type DesktopVideoEnhancerOptions = {
   scaleFactor: number;
   tileSize: number;
   gpuId: string;
+  windowSize?: number;
 };
 
 export type DesktopImageEnhancerOptions = {

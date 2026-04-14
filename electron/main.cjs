@@ -9,6 +9,7 @@ const {
   buildRealesrganArgs,
   buildSpandrelArgs,
   buildSwinirArgs,
+  buildTemporalArgs,
   buildVideo2xArgs,
   isSafeExternalUrl,
   isTrustedRendererUrl,
@@ -102,6 +103,16 @@ function spandrelModelsDir() {
   return isDev
     ? path.join(appRoot(), "desktop", "vendor", "spandrel", "models")
     : path.join(process.resourcesPath, "spandrel", "models");
+}
+
+function temporalScriptPath() {
+  return vendorPath(isDev, appRoot(), "temporal", "realbasicvsr_inference.py");
+}
+
+function temporalModelsDir() {
+  return isDev
+    ? path.join(appRoot(), "desktop", "vendor", "temporal", "models")
+    : path.join(process.resourcesPath, "temporal", "models");
 }
 
 function swinirModelsDir() {
@@ -643,6 +654,19 @@ async function runtimeInfo() {
     }
   }
 
+  let temporal;
+  const temporalScript = temporalScriptPath();
+  const temporalModel = path.join(temporalModelsDir(), "RealBasicVSR_x4.pth");
+  if (!fs.existsSync(temporalScript)) {
+    temporal = { ok: false, version: null, error: "RealBasicVSR not installed. Run setup.ps1 in desktop/vendor/temporal/", command: temporalScript };
+  } else if (!python.ok) {
+    temporal = { ok: false, version: null, error: "RealBasicVSR requires Python 3.10+.", command: temporalScript };
+  } else if (!fs.existsSync(temporalModel)) {
+    temporal = { ok: false, version: null, error: "RealBasicVSR model not found. Run setup.ps1 in desktop/vendor/temporal/", command: temporalScript };
+  } else {
+    temporal = { ok: true, version: "RealBasicVSR x4 (standalone)", error: null, command: temporalScript };
+  }
+
   return {
     isDesktop: true,
     packaged: app.isPackaged,
@@ -668,6 +692,7 @@ async function runtimeInfo() {
       video2x,
       swinir,
       spandrel,
+      temporal,
     },
   };
 }
@@ -1115,7 +1140,7 @@ function registerIpcHandlers() {
     }
 
     const engine = options.engine;
-    if (!["realesrgan", "video2x", "swinir", "spandrel"].includes(engine)) {
+    if (!["realesrgan", "video2x", "swinir", "spandrel", "temporal"].includes(engine)) {
       throw new Error(`Unknown engine: ${engine}`);
     }
 
@@ -1246,7 +1271,7 @@ function registerIpcHandlers() {
     }
 
     const engine = options.engine;
-    if (!["realesrgan", "video2x", "swinir", "spandrel"].includes(engine)) {
+    if (!["realesrgan", "video2x", "swinir", "spandrel", "temporal"].includes(engine)) {
       throw new Error(`Unknown engine: ${engine}`);
     }
 
@@ -1342,6 +1367,18 @@ function registerIpcHandlers() {
         const cmd = buildSpandrelArgs(python.command, python.prefixArgs, scriptPath, {
           ...options, inputPath: tmpFrames, outputPath: tmpEnhanced, modelPath,
         });
+        enhanceResult = await spawnEnhancerProcess(cmd.command, cmd.args, sendLog, cmd.cwd ? { cwd: cmd.cwd } : undefined);
+      } else if (engine === "temporal") {
+        const scriptPath = temporalScriptPath();
+        if (!fs.existsSync(scriptPath)) throw new Error(`RealBasicVSR script not found at ${scriptPath}`);
+        const python = await resolvePythonRuntime();
+        if (!python.ok) throw new Error(python.error || "Python 3.10+ is required for RealBasicVSR.");
+        const modelPath = options.modelPath || path.join(temporalModelsDir(), "RealBasicVSR_x4.pth");
+        if (!fs.existsSync(modelPath)) throw new Error(`Model file not found: ${modelPath}`);
+        const cmd = buildTemporalArgs(python.command, python.prefixArgs, scriptPath, {
+          ...options, inputPath: tmpFrames, outputPath: tmpEnhanced, modelPath,
+        });
+        sendLog("stdout", `Running temporal SR (window=${options.windowSize || 30})...`);
         enhanceResult = await spawnEnhancerProcess(cmd.command, cmd.args, sendLog, cmd.cwd ? { cwd: cmd.cwd } : undefined);
       }
 

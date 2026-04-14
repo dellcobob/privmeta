@@ -80,7 +80,15 @@ class SpyNet(nn.Module):
             if level == 0:
                 flow_up = ref_[0].new_zeros(ref_[0].shape[0], 2, ref_[0].shape[2], ref_[0].shape[3])
             else:
-                flow_up = F.interpolate(flow_up * 2.0, scale_factor=2, mode="bilinear", align_corners=True)
+                # Use explicit size (not scale_factor) so flow matches the pyramid level exactly.
+                # Non-power-of-2 inputs (e.g. 902px) lose pixels in avg_pool2d (floor), meaning
+                # scale_factor=2 would produce 224 instead of 225 → tensor size mismatch in flow_warp.
+                flow_up = F.interpolate(
+                    flow_up * 2.0,
+                    size=(ref_[level].shape[2], ref_[level].shape[3]),
+                    mode="bilinear",
+                    align_corners=True,
+                )
 
             flow_up = flow_up + self.basic_module[level](
                 torch.cat([ref_[level], flow_warp(supp_[level], flow_up.permute(0, 2, 3, 1)), flow_up], 1)
